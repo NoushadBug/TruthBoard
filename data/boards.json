@@ -1,0 +1,34 @@
+[
+  {
+    "id": "board-1770396387230",
+    "name": "Test Board",
+    "projects": [
+      {
+        "id": "proj-1770398043251",
+        "name": "marklarson",
+        "path": "/mnt/projects/appsscript/marklarson",
+        "tasks": [
+          {
+            "id": "task-1770398742038",
+            "title": "give a clasp push",
+            "description": "give  a clasp push",
+            "status": "todo",
+            "sessionRunning": true,
+            "createdAt": "2026-02-06T17:25:42.038Z",
+            "projectName": "marklarson",
+            "projectPath": "/mnt/projects/appsscript/marklarson"
+          }
+        ],
+        "createdAt": "2026-02-06T17:14:03.251Z"
+      },
+      {
+        "id": "proj-1770399317112",
+        "name": "marklarson",
+        "path": "/mnt/projects/appsscript/marklarson",
+        "tasks": [],
+        "createdAt": "2026-02-06T17:35:17.112Z"
+      }
+    ],
+    "createdAt": "2026-02-06T16:46:27.230Z"
+  }
+]

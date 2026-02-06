@@ -1,0 +1,4 @@
+{
+  "columns": ["todo", "inprogress", "review", "done"],
+  "cards": []
+}
