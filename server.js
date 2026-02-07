@@ -50,7 +50,28 @@ function loadBoards() {
     boards.forEach(board => {
       board.projects.forEach(project => {
         project.tasks.forEach(task => {
-          task.sessionRunning = isSessionRunning(task.id);
+          // Check if session is actually running
+          const actuallyRunning = isSessionRunning(task.id);
+          task.sessionRunning = actuallyRunning;
+
+          // Initialize sessionInfo if missing
+          if (!task.sessionInfo) {
+            task.sessionInfo = {
+              sessionName: `truthboard-${task.id}`,
+              sessionStartedAt: null,
+              sessionPid: null,
+              sessionMode: 'tmux',
+              lastActivity: null
+            };
+          } else {
+            // If sessionInfo exists but session isn't running, clear stale data
+            if (!actuallyRunning) {
+              task.sessionInfo.sessionStartedAt = null;
+              task.sessionInfo.sessionPid = null;
+              task.sessionInfo.lastActivity = null;
+            }
+          }
+
           // Migrate: add aiAgent if missing
           if (!task.aiAgent) {
             task.aiAgent = { ...DEFAULT_AI_CONFIG };
@@ -242,25 +263,67 @@ wss.on('connection', (ws, req) => {
   }
 
   // ============================================
-  // TMUX Mode - Original polling-based terminal
+  // TMUX Mode - Proper streaming terminal
   // ============================================
 
-  // Function to capture tmux output
+  // Track last sent content to avoid duplicates
+  let lastContent = '';
+  let lastHash = '';
+
+  // Function to capture tmux output with proper diffing
   const startCapture = () => {
-    // Use tmux capture-pane to get output
     const captureInterval = setInterval(() => {
       try {
-        const output = execSync(`tmux capture-pane -t "${sessionName}" -p -S -1000`, {
+        // Get current pane content
+        const output = execSync(`tmux capture-pane -t "${sessionName}" -p -S -10000`, {
           encoding: 'utf-8',
           stdio: ['ignore', 'pipe', 'ignore']
         });
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'output', data: output }));
+
+        // Calculate hash to detect changes
+        const currentHash = require('crypto')
+          .createHash('md5')
+          .update(output)
+          .digest('hex');
+
+        // Only send if content changed
+        if (currentHash !== lastHash) {
+          // Find new content (what wasn't in last content)
+          let newContent = output;
+          if (lastContent) {
+            // Find the common prefix length
+            let commonPrefix = 0;
+            const maxCompare = Math.min(lastContent.length, output.length);
+            while (commonPrefix < maxCompare && lastContent[commonPrefix] === output[commonPrefix]) {
+              commonPrefix++;
+            }
+
+            // Send only the new content (from the end)
+            newContent = output.substring(commonPrefix);
+
+            // If new content is very short but content changed significantly,
+            // the screen might have been cleared - send full content
+            if (newContent.length < 10 && output.length > 100 && commonPrefix < 100) {
+              newContent = '\r\n' + output; // Clear and redraw
+            }
+          } else {
+            // First time - send full content with clear
+            newContent = '\r\n' + output;
+          }
+
+          if (newContent && newContent.length > 0) {
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ type: 'output', data: newContent }));
+            }
+          }
+
+          lastContent = output;
+          lastHash = currentHash;
         }
       } catch (e) {
         // Session might not be running
       }
-    }, 500); // Capture every 500ms
+    }, 100); // Poll every 100ms for more responsive updates
 
     return captureInterval;
   };
@@ -278,7 +341,56 @@ wss.on('connection', (ws, req) => {
       const data = JSON.parse(message);
       if (data.type === 'input' && isSessionRunning(taskId)) {
         // Send input to tmux session
-        execSync(`tmux send-keys -t "${sessionName}" "${data.input.replace(/"/g, '\\"')}" Enter`);
+        // Handle special keys and escape sequences
+        const input = data.input;
+
+        // Convert common escape sequences to tmux format
+        let tmuxInput = input;
+
+        // Handle carriage return/enter (\r, \n)
+        if (tmuxInput === '\r' || tmuxInput === '\n') {
+          execSync(`tmux send-keys -t "${sessionName}" Enter`, { stdio: 'ignore' });
+          return;
+        }
+
+        // Handle Ctrl+C
+        if (tmuxInput === '\x03') {
+          execSync(`tmux send-keys -t "${sessionName}" C-c`, { stdio: 'ignore' });
+          return;
+        }
+
+        // Handle Ctrl+D
+        if (tmuxInput === '\x04') {
+          execSync(`tmux send-keys -t "${sessionName}" C-d`, { stdio: 'ignore' });
+          return;
+        }
+
+        // Handle tab
+        if (tmuxInput === '\t') {
+          execSync(`tmux send-keys -t "${sessionName}" Tab`, { stdio: 'ignore' });
+          return;
+        }
+
+        // Handle backspace (\x08 or \x7f)
+        if (tmuxInput === '\x08' || tmuxInput === '\x7f') {
+          execSync(`tmux send-keys -t "${sessionName}" BSpace`, { stdio: 'ignore' });
+          return;
+        }
+
+        // Handle escape
+        if (tmuxInput === '\x1b') {
+          execSync(`tmux send-keys -t "${sessionName}" Escape`, { stdio: 'ignore' });
+          return;
+        }
+
+        // For regular input, escape properly and send without Enter
+        const escapedInput = tmuxInput
+          .replace(/\\/g, '\\\\')
+          .replace(/"/g, '\\"')
+          .replace(/\$/g, '\\$');
+
+        // Send each keypress individually for proper handling
+        execSync(`tmux send-keys -t "${sessionName}" "${escapedInput}"`, { stdio: 'ignore' });
       }
     } catch (e) {
       console.error('Error handling WebSocket message:', e);
@@ -497,6 +609,13 @@ app.post('/api/boards/:boardId/projects/:projectId/tasks', (req, res) => {
     projectPath: project.path,
     sessionRunning: false,
     aiAgent: req.body.aiAgent || { autoStart: true, executor: 'CLAUDE_CODE', shellOnly: false },
+    sessionInfo: {
+      sessionName: `truthboard-task-${Date.now()}`,
+      sessionStartedAt: null,
+      sessionPid: null,
+      sessionMode: 'tmux',
+      lastActivity: null
+    },
     createdAt: new Date().toISOString()
   };
 
@@ -615,7 +734,7 @@ app.post('/api/boards/:boardId/tasks/:taskId/move', (req, res) => {
 // Session Management
 // ============================================
 
-function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', taskDescription = '') {
+function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', taskDescription = '', sessionMode = 'tmux') {
   const sessionName = `truthboard-${taskId}`;
 
   // Validate path
@@ -630,17 +749,29 @@ function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', t
     // Create log file for this session
     const logFile = path.join(LOGS_DIR, `${taskId}.log`);
 
-    // Create new tmux session with logging
-    execSync(
-      `tmux new-session -d -s "${sessionName}" -c "${projectPath}"`,
-      { stdio: 'ignore' }
-    );
+    let sessionPid = null;
 
-    // Start logging the tmux session output to file
-    execSync(
-      `tmux pipe-pane -o -t "${sessionName}" "cat >> '${logFile}'"`,
-      { stdio: 'ignore' }
-    );
+    if (sessionMode === 'tmux') {
+      // Create new tmux session with logging
+      execSync(
+        `tmux new-session -d -s "${sessionName}" -c "${projectPath}"`,
+        { stdio: 'ignore' }
+      );
+
+      // Start logging the tmux session output to file
+      execSync(
+        `tmux pipe-pane -o -t "${sessionName}" "cat >> '${logFile}'"`,
+        { stdio: 'ignore' }
+      );
+
+      // Get the tmux server PID for monitoring
+      try {
+        const tmuxServerPid = execSync('pgrep -f "tmux.*server"', { encoding: 'utf-8' }).trim();
+        sessionPid = tmuxServerPid.split('\n')[0];
+      } catch (e) {
+        // Couldn't get PID, continue anyway
+      }
+    }
 
     // Check AI config - if shellOnly is true, don't start any AI
     // If autoStart is true and not shellOnly, start the configured AI
@@ -714,7 +845,16 @@ function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', t
       }, 2000); // Wait 2 seconds for agent to start
     }
 
-    return { success: true, sessionName };
+    // Store session info for persistence
+    const sessionInfo = {
+      sessionName,
+      sessionStartedAt: new Date().toISOString(),
+      sessionPid,
+      sessionMode,
+      lastActivity: new Date().toISOString()
+    };
+
+    return { success: true, sessionName, sessionInfo };
   } catch (e) {
     throw new Error(`Failed to start session: ${e.message}`);
   }
@@ -722,8 +862,12 @@ function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', t
 
 function stopSession(taskId) {
   const sessionName = `truthboard-${taskId}`;
+  let killedTmux = false;
+  let killedPty = false;
+
   try {
     execSync(`tmux kill-session -t "${sessionName}" 2>/dev/null`, { stdio: 'ignore' });
+    killedTmux = true;
   } catch (e) {
     // Session might not exist
   }
@@ -734,24 +878,39 @@ function stopSession(taskId) {
     try {
       ptyData.pty.kill();
       ptyData.logStream.close();
+      killedPty = true;
     } catch (e) {
       // Ignore errors
     }
     ptyProcesses.delete(taskId);
   }
 
-  return { success: true };
+  // Clear session info from task
+  const boards = loadBoards();
+  boards.forEach(board => {
+    board.projects.forEach(project => {
+      const task = project.tasks.find(t => t.id === taskId);
+      if (task && task.sessionInfo) {
+        task.sessionInfo.sessionStartedAt = null;
+        task.sessionInfo.sessionPid = null;
+        task.sessionInfo.lastActivity = null;
+      }
+    });
+  });
+  saveBoards(boards);
+
+  return { success: true, killedTmux, killedPty };
 }
 
 app.post('/api/sessions/start', (req, res) => {
-  const { taskId, projectPath, aiAgent, taskTitle, taskDescription } = req.body;
+  const { taskId, projectPath, aiAgent, taskTitle, taskDescription, sessionMode = 'tmux' } = req.body;
 
   if (!taskId || !projectPath) {
     return res.status(400).json({ error: 'taskId and projectPath are required' });
   }
 
   try {
-    const result = startSession(taskId, projectPath, aiAgent, taskTitle, taskDescription);
+    const result = startSession(taskId, projectPath, aiAgent, taskTitle, taskDescription, sessionMode);
 
     // Update task status in data
     const boards = loadBoards();
@@ -760,6 +919,12 @@ app.post('/api/sessions/start', (req, res) => {
         const task = project.tasks.find(t => t.id === taskId);
         if (task) {
           task.sessionRunning = true;
+          // Initialize sessionInfo if missing
+          if (!task.sessionInfo) {
+            task.sessionInfo = {};
+          }
+          // Update with session info from startSession
+          Object.assign(task.sessionInfo, result.sessionInfo);
         }
       });
     });
@@ -780,7 +945,7 @@ app.post('/api/sessions/stop', (req, res) => {
 
   const result = stopSession(taskId);
 
-  // Update task status in data
+  // Update task status in data (already done in stopSession, but loadBoards refreshes it)
   const boards = loadBoards();
   boards.forEach(board => {
     board.projects.forEach(project => {
@@ -910,7 +1075,25 @@ app.post('/api/vscode/open', (req, res) => {
 
 app.get('/api/sessions/:taskId/status', (req, res) => {
   const { taskId } = req.params;
-  res.json({ running: isSessionRunning(taskId) });
+  const boards = loadBoards();
+
+  // Find task and get its session info
+  let sessionInfo = null;
+  for (const board of boards) {
+    for (const project of board.projects || []) {
+      const task = project.tasks?.find(t => t.id === taskId);
+      if (task) {
+        sessionInfo = task.sessionInfo || null;
+        break;
+      }
+    }
+    if (sessionInfo) break;
+  }
+
+  res.json({
+    running: isSessionRunning(taskId),
+    sessionInfo
+  });
 });
 
 app.get('/api/sessions/:taskId/logs', (req, res) => {

@@ -1131,9 +1131,8 @@ function initXTerm() {
     debugLog('Fit addon not available');
   }
 
-  // Welcome message
-  state.xterm.terminal.write('\r\n\x1b[1;36mTruthBoard Interactive Terminal\x1b[0m\r\n');
-  state.xterm.terminal.write('Connecting...\r\n\n');
+  // Terminal ready - will be cleared when connecting
+  state.xterm.terminal.write('\r\n\x1b[1;36mTruthBoard Terminal\x1b[0m - Opening connection...\r\n');
 }
 
 async function loadXTermAndLogs() {
@@ -1161,7 +1160,7 @@ async function loadXTermAndLogs() {
   }
 }
 
-// Connect to interactive terminal via WebSocket (pty mode)
+// Connect to interactive terminal via WebSocket (tmux mode)
 async function connectInteractiveTerminal() {
   if (!state.xterm.terminal || !state.taskDetail.taskId) return;
 
@@ -1176,14 +1175,18 @@ async function connectInteractiveTerminal() {
   state.xterm.taskId = taskId;
   state.xterm.isConnected = false;
 
+  // Clear and reset terminal before connecting
+  state.xterm.terminal.clear();
+  state.xterm.terminal.reset();
+
   try {
-    // Get task info first
+    // Get task info first to check session mode
     const taskInfo = await API.getTaskInfo(taskId);
 
-    // Connect to WebSocket in pty mode
+    // Use tmux mode to connect to existing tmux session
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.host;
-    const wsUrl = `${protocol}//${host}/terminal?taskId=${taskId}&mode=pty`;
+    const wsUrl = `${protocol}//${host}/terminal?taskId=${taskId}&mode=tmux`;
 
     state.xterm.ws = new WebSocket(wsUrl);
 
@@ -1191,17 +1194,10 @@ async function connectInteractiveTerminal() {
       debugLog('Terminal WebSocket connected');
       state.xterm.isConnected = true;
 
-      // Clear welcome message
-      state.xterm.terminal.clear();
-
       // Fit terminal to container first
       if (state.xterm.fitAddon) {
         state.xterm.fitAddon.fit();
       }
-
-      // Send initial resize
-      const dims = { cols: state.xterm.terminal.cols, rows: state.xterm.terminal.rows };
-      state.xterm.ws.send(JSON.stringify({ type: 'resize', cols: dims.cols, rows: dims.rows }));
     };
 
     state.xterm.ws.onmessage = (event) => {
