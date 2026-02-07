@@ -40,6 +40,17 @@
       font-family: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
     }
 
+    /* CRITICAL: Don't mess with xterm fonts */
+    .xterm,
+    .xterm *,
+    .xterm .xterm-screen,
+    .xterm .xterm-viewport,
+    .xterm .xterm-rows,
+    .xterm .xterm-row {
+      font-family: 'Cascadia Code', monospace, 'Courier New', Consolas, Monaco !important;
+      letter-spacing: 0 !important;
+    }
+
     html, body {
       background: linear-gradient(135deg, #c3b3fa78, #9bffc285);
       color: var(--text-primary);
@@ -644,6 +655,7 @@
 
     .xterm .xterm-screen {
       padding: 0;
+      font-family: unset !important
     }
 
     .tags.has-addons {
@@ -690,6 +702,35 @@
 
     .monaco-file-browser .text-muted {
       color: rgba(255, 255, 255, 0.7);
+    }
+
+    /* Monaco loading spinner */
+    .monaco-loading {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: #1e1e1e;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+    }
+
+    .monaco-loading-spinner {
+      text-align: center;
+      color: #d4d4d4;
+    }
+
+    .monaco-loading-spinner i {
+      font-size: 3rem;
+      margin-bottom: 1rem;
+    }
+
+    .monaco-loading-spinner p {
+      margin: 0;
+      font-size: 1rem;
     }
 
     /* Tree view styling */
@@ -752,6 +793,21 @@
 
     .tree-toggle.invisible {
       visibility: hidden;
+    }
+
+    /* File action buttons */
+    .file-actions {
+      display: none;
+      align-items: center;
+      gap: 0.25rem;
+    }
+
+    .file-tree-item:hover .file-actions {
+      display: flex;
+    }
+
+    .file-actions .icon:hover {
+      transform: scale(1.2);
     }
 
     /* 1. Remove margin-bottom from fields inside level-left */
@@ -1086,11 +1142,10 @@
         <div class="field">
           <label class="label">PROJECT</label>
           <div class="control">
-            <div class="select is-fullwidth">
-              <select id="taskProjectSelect">
-                <option value="">SELECT PROJECT...</option>
-              </select>
-            </div>
+            <input id="taskProjectSelect" class="input" type="text" list="project-list" placeholder="SELECT OR TYPE PROJECT NAME...">
+            <datalist id="project-list">
+              <!-- Options populated dynamically -->
+            </datalist>
           </div>
         </div>
         <div class="field">
@@ -1260,8 +1315,15 @@
             </div>
           </div>
           <!-- Editor -->
-          <div style="flex: 1;">
+          <div style="flex: 1; position: relative;">
             <div id="monaco-container" style="height: 100%;"></div>
+            <!-- Loading spinner -->
+            <div id="monaco-loading" class="monaco-loading" style="display: none;">
+              <div class="monaco-loading-spinner">
+                <i class="bx bx-loader-alt bx-spin"></i>
+                <p>Loading editor...</p>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -1272,7 +1334,15 @@
             <span>SAVE FILE</span>
           </span>
         </button>
-        <div class="button-group-right">
+        <div class="is-flex-grow-1" style="display: flex; align-items: center; gap: 0.5rem;">
+          <!-- Live Server Status -->
+          <span id="liveServerStatus" style="font-size: 0.85rem; color: #888;"></span>
+        </div>
+        <div class="button-group-right" style="display: flex; gap: 0.5rem;">
+          <button id="btnLiveServer" class="button is-success" onclick="toggleLiveServer()">
+            <span class="icon"><i class="bx bx-server"></i></span>
+            <span id="btnLiveServerText">LIVE SERVER</span>
+          </button>
           <button class="button" data-close="modal-monaco">
             <span class="button-icon-text">
               <i class="bx bx-x"></i>

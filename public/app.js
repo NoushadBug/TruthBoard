@@ -43,6 +43,11 @@ const state = {
     currentFile: null,
     editor: null,
     projectPath: '',
+    currentPath: '',
+    taskId: null,
+    liveServerRunning: false,
+    liveServerUrl: null,
+    liveServerInterval: null,
     files: [],
     fileTree: {},
     expandedFolders: new Set(),
@@ -87,11 +92,24 @@ function showToast(message, type = 'info') {
 function openModal(id) {
   const modal = document.getElementById(id);
   if (modal) modal.classList.add('is-active');
+
+  // Special handling for Monaco modal - trigger layout update
+  if (id === 'modal-monaco' && state.monaco.editor) {
+    // Small delay to ensure modal is visible
+    setTimeout(() => {
+      state.monaco.editor.layout();
+    }, 100);
+  }
 }
 
 function closeModal(id) {
   const modal = document.getElementById(id);
   if (modal) modal.classList.remove('is-active');
+
+  // Clean up live server polling when closing Monaco modal
+  if (id === 'modal-monaco' || id === 'monaco') {
+    stopLiveServerPolling();
+  }
 
   // Clean up task detail interval when closing task detail modal
   if (id === 'modal-task-detail') {
@@ -887,11 +905,16 @@ async function validateProjectPath() {
 
 // Task operations
 function renderTaskForm() {
-  const select = document.getElementById('taskProjectSelect');
-  if (!select || !state.currentBoard) return;
+  const input = document.getElementById('taskProjectSelect');
+  const datalist = document.getElementById('project-list');
+  if (!input || !datalist || !state.currentBoard) return;
 
-  select.innerHTML = state.currentBoard.projects.map(p =>
-    `<option value="${p.id}">${p.name}</option>`
+  // Clear placeholder
+  input.placeholder = 'SELECT OR TYPE PROJECT NAME...';
+
+  // Populate datalist with project names (using data-value for ID)
+  datalist.innerHTML = state.currentBoard.projects.map(p =>
+    `<option data-value="${p.id}" value="${p.name}">${p.name}</option>`
   ).join('');
 }
 
@@ -902,7 +925,7 @@ function editTask(taskId) {
 
   document.getElementById('taskEditId').value = taskId;
   renderTaskForm();
-  document.getElementById('taskProjectSelect').value = proj.id;
+  document.getElementById('taskProjectSelect').value = proj.name;
   document.getElementById('taskTitle').value = task.title;
   document.getElementById('taskDescription').value = task.description || '';
 
@@ -1205,7 +1228,11 @@ function showTerminalNotRunningMessage() {
     <div style="height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #888; padding: 2rem;">
       <i class="bx bx-terminal" style="font-size: 3rem; margin-bottom: 1rem;"></i>
       <p style="font-size: 1.1rem; font-weight: 600; margin-bottom: 0.5rem;">SESSION NOT RUNNING</p>
-      <p style="font-size: 0.9rem;">Start the session to view the terminal logs</p>
+      <p style="font-size: 0.9rem; margin-bottom: 1.5rem;">Start the session to view the terminal logs</p>
+      <button class="button is-success" onclick="handleTaskAction('${state.taskDetail.taskId}', 'start')">
+        <span class="icon"><i class="bx bx-play"></i></span>
+        <span>Start Session</span>
+      </button>
     </div>
   `;
 }
@@ -1398,7 +1425,7 @@ function startTaskDetailPolling() {
 
 async function saveTask() {
   const editId = document.getElementById('taskEditId')?.value || '';
-  const projectId = document.getElementById('taskProjectSelect')?.value || '';
+  const projectName = document.getElementById('taskProjectSelect')?.value || '';
   const title = document.getElementById('taskTitle')?.value || '';
   const description = document.getElementById('taskDescription')?.value || '';
   const aiAgent = {
@@ -1407,10 +1434,17 @@ async function saveTask() {
     shellOnly: document.getElementById('aiShellOnly')?.checked ?? false
   };
 
-  if (!projectId) {
-    showToast('Select a project', 'warning');
+  // Find project by name (case-insensitive)
+  const project = state.currentBoard?.projects.find(p =>
+    p.name.toLowerCase() === projectName.toLowerCase()
+  );
+
+  if (!project) {
+    showToast('Select a valid project', 'warning');
     return;
   }
+  const projectId = project.id;
+
   if (!title) {
     showToast('Enter a task title', 'warning');
     return;
@@ -1463,15 +1497,25 @@ async function openMonaco(taskId) {
   const task = findTask(taskId);
   if (!task) return;
 
+  console.log('[OPEN MONACO] Task projectPath:', task.projectPath);
+  state.monaco.taskId = task.id;
   state.monaco.projectPath = task.projectPath;
   state.monaco.currentPath = task.projectPath; // Track current browsing path
+  console.log('[OPEN MONACO] state.monaco.currentPath:', state.monaco.currentPath);
+  console.log('[OPEN MONACO] state.monaco.projectPath:', state.monaco.projectPath);
   openModal('modal-monaco');
 
   if (!state.monaco.loaded) {
+    // Show loading spinner
+    const loadingEl = document.getElementById('monaco-loading');
+    if (loadingEl) loadingEl.style.display = 'flex';
     await loadMonaco();
+    // Hide loading spinner
+    if (loadingEl) loadingEl.style.display = 'none';
   }
 
   await loadMonacoFiles();
+  startLiveServerPolling();
 }
 
 async function loadMonaco() {
@@ -1544,8 +1588,8 @@ function renderMonacoFiles() {
     return;
   }
 
-  // Render the tree
-  container.innerHTML = renderFileTree(state.monaco.fileTree, 0);
+  // Render the tree with project path as base
+  container.innerHTML = renderFileTree(state.monaco.fileTree, 0, state.monaco.projectPath);
 }
 
 // Build file tree from flat file list
@@ -1565,7 +1609,8 @@ function buildFileTree(files, basePath = '') {
     parts.forEach((part, index) => {
       if (!current[part]) {
         const isFile = index === parts.length - 1 && file.type !== 'directory';
-        current[part] = isFile ? { _file: file } : {};
+        // Store the full absolute path in _file object
+        current[part] = isFile ? { _file: { ...file, absolutePath: file.path } } : {};
       }
       if (index < parts.length - 1 || file.type === 'directory') {
         if (current[part]._file) current[part] = {};
@@ -1591,36 +1636,56 @@ function renderFileTree(tree, depth, parentPath = '') {
 
   return entries.map(([name, value]) => {
     const isFile = '_file' in value;
+    // Build absolute path
     const fullPath = parentPath ? `${parentPath}/${name}` : name;
     const isExpanded = state.monaco.expandedFolders.has(fullPath);
     const isSelected = state.monaco.currentFile === fullPath;
 
     if (isFile) {
       const file = value._file;
+      // Use stored absolute path if available, otherwise use constructed path
+      const absolutePath = file.absolutePath || fullPath;
       const icon = getFileIcon(file.name);
+      const escapedPath = absolutePath.replace(/'/g, "\\'").replace(/\\/g, '\\\\');
       return `
         <div class="file-tree-item file ${isSelected ? 'selected' : ''}"
-             style="padding-left: ${depth * 16 + 8}px"
-             onclick="openMonacoFile('${fullPath.replace(/'/g, "\\'")}')">
+             style="padding-left: ${depth * 16 + 8}px">
           <span class="tree-toggle invisible"></span>
           <span class="icon"><i class="bx ${icon}"></i></span>
-          <span class="truncate">${name}</span>
+          <span class="truncate" style="flex: 1" onclick="openMonacoFile('${escapedPath}')">${name}</span>
+          <span class="file-actions" onclick="event.stopPropagation()">
+            <span class="icon is-small" style="cursor: pointer; margin-left: 4px;" onclick="renameMonacoItem('${escapedPath}', false)" title="Rename">
+              <i class="bx bx-edit"></i>
+            </span>
+            <span class="icon is-small has-text-danger" style="cursor: pointer; margin-left: 4px;" onclick="deleteMonacoItem('${escapedPath}', false)" title="Delete">
+              <i class="bx bx-trash"></i>
+            </span>
+          </span>
         </div>
       `;
     } else {
       // Directory
       const children = Object.keys(value).length > 0 ? renderFileTree(value, depth + 1, fullPath) : '';
       const isCurrentPath = state.monaco.currentPath === fullPath;
+      const escapedPath = fullPath.replace(/'/g, "\\'").replace(/\\/g, '\\\\');
       return `
         <div>
           <div class="file-tree-item folder ${isCurrentPath ? 'selected' : ''}"
-               style="padding-left: ${depth * 16 + 8}px"
-               onclick="toggleFolder('${fullPath.replace(/'/g, "\\'")}')">
-            <span class="tree-toggle ${isExpanded ? 'expanded' : ''} ${children ? '' : 'invisible'}">
+               style="padding-left: ${depth * 16 + 8}px">
+            <span class="tree-toggle ${isExpanded ? 'expanded' : ''} ${children ? '' : 'invisible'}"
+                  onclick="toggleFolder('${escapedPath}')">
               <i class="bx bx-chevron-right"></i>
             </span>
-            <span class="icon"><i class="bx ${isExpanded ? 'bx-folder-open' : 'bx-folder'}"></i></span>
-            <span class="truncate">${name}</span>
+            <span class="icon" onclick="toggleFolder('${escapedPath}')"><i class="bx ${isExpanded ? 'bx-folder-open' : 'bx-folder'}"></i></span>
+            <span class="truncate" style="flex: 1" onclick="toggleFolder('${escapedPath}')">${name}</span>
+            <span class="file-actions" onclick="event.stopPropagation()">
+              <span class="icon is-small" style="cursor: pointer; margin-left: 4px;" onclick="renameMonacoItem('${escapedPath}', true)" title="Rename">
+                <i class="bx bx-edit"></i>
+              </span>
+              <span class="icon is-small has-text-danger" style="cursor: pointer; margin-left: 4px;" onclick="deleteMonacoItem('${escapedPath}', true)" title="Delete">
+                <i class="bx bx-trash"></i>
+              </span>
+            </span>
           </div>
           <div class="file-tree-children" style="display: ${isExpanded ? 'block' : 'none'};">
             ${children}
@@ -1669,6 +1734,9 @@ function getFileIcon(filename) {
 
 // Toggle folder expansion
 window.toggleFolder = function(folderPath) {
+  console.log('[TOGGLE FOLDER] folderPath:', folderPath);
+  console.log('[TOGGLE FOLDER] Is absolute:', folderPath.startsWith('/'));
+
   if (state.monaco.expandedFolders.has(folderPath)) {
     state.monaco.expandedFolders.delete(folderPath);
   } else {
@@ -1676,6 +1744,7 @@ window.toggleFolder = function(folderPath) {
   }
   // Set as current path for creating new files/folders
   state.monaco.currentPath = folderPath;
+  console.log('[TOGGLE FOLDER] Set currentPath to:', state.monaco.currentPath);
   renderMonacoFiles();
 };
 
@@ -1708,17 +1777,30 @@ window.createNewFile = async function() {
 
   if (!fileName) return;
 
-  const fullPath = fileName.startsWith('/')
-    ? fileName
+  const fullPath = currentPath.endsWith('/')
+    ? `${currentPath}${fileName}`
     : `${currentPath}/${fileName}`;
 
+  console.log('[CREATE FILE] Path:', fullPath);
+  console.log('[CREATE FILE] Current path:', currentPath);
+
   try {
-    await API.createFile(fullPath, '');
+    const createResult = await API.createFile(fullPath, '');
+    console.log('[CREATE FILE] Result:', createResult);
     showToast('File created!', 'success');
     await loadMonacoFiles();
-    // Open the new file
-    await openMonacoFile(fullPath);
+    // Small delay to ensure file is written
+    await new Promise(resolve => setTimeout(resolve, 200));
+    // Open the new file - use empty content if read fails
+    try {
+      await openMonacoFile(fullPath);
+    } catch (readErr) {
+      console.log('[CREATE FILE] Read failed, opening with empty content:', readErr);
+      // File was created but read failed - open with empty content
+      openMonacoFileWithContent(fullPath, '');
+    }
   } catch (err) {
+    console.error('[CREATE FILE] Error:', err);
     showToast(err.toString(), 'danger');
   }
 };
@@ -1730,8 +1812,8 @@ window.createNewFolder = async function() {
 
   if (!folderName) return;
 
-  const fullPath = folderName.startsWith('/')
-    ? folderName
+  const fullPath = currentPath.endsWith('/')
+    ? `${currentPath}${folderName}`
     : `${currentPath}/${folderName}`;
 
   try {
@@ -1743,14 +1825,80 @@ window.createNewFolder = async function() {
   }
 };
 
+// Delete file or folder
+window.deleteMonacoItem = async function(itemPath, isFolder = false) {
+  const itemType = isFolder ? 'folder' : 'file';
+  const itemName = itemPath.split('/').pop();
+
+  console.log('[DELETE] Item path:', itemPath);
+
+  if (!confirm(`Are you sure you want to delete ${itemType} "${itemName}"?`)) {
+    return;
+  }
+
+  try {
+    console.log('[DELETE] Calling API.deleteFile with:', itemPath);
+    await API.deleteFile(itemPath);
+    showToast(`${itemType.charAt(0).toUpperCase() + itemType.slice(1)} deleted!`, 'success');
+    await loadMonacoFiles();
+    // If the deleted item is currently open, clear the editor
+    if (state.monaco.currentFile === itemPath && state.monaco.editor) {
+      state.monaco.editor.setValue('');
+      state.monaco.currentFile = null;
+    }
+  } catch (err) {
+    showToast(err.toString(), 'danger');
+  }
+};
+
+// Rename file or folder
+window.renameMonacoItem = async function(itemPath, isFolder = false) {
+  const itemType = isFolder ? 'folder' : 'file';
+  const oldName = itemPath.split('/').pop();
+  const newName = prompt(`Enter new name for ${itemType}:`, oldName);
+
+  if (!newName || newName === oldName) return;
+
+  const dirPath = itemPath.substring(0, itemPath.lastIndexOf('/'));
+  const newPath = dirPath.endsWith('/')
+    ? `${dirPath}${newName}`
+    : `${dirPath}/${newName}`;
+
+  try {
+    await API.renameFile(itemPath, newPath);
+    showToast(`${itemType.charAt(0).toUpperCase() + itemType.slice(1)} renamed!`, 'success');
+    await loadMonacoFiles();
+    // If the renamed item is currently open, update the current file path
+    if (state.monaco.currentFile === itemPath) {
+      state.monaco.currentFile = newPath;
+    }
+  } catch (err) {
+    showToast(err.toString(), 'danger');
+  }
+};
+
+// Open Monaco file with direct content (bypasses file read)
+function openMonacoFileWithContent(filePath, content = '') {
+  // filePath should always be absolute now
+  state.monaco.currentFile = filePath;
+
+  if (state.monaco.editor) {
+    const ext = filePath.split('.').pop();
+    const langMap = { js: 'javascript', ts: 'typescript', py: 'python', go: 'go', rs: 'rust', java: 'java', cpp: 'cpp', c: 'c', html: 'html', css: 'css', json: 'json', md: 'markdown' };
+    state.monaco.editor.setValue(content);
+    window.monaco.editor.setModelLanguage(state.monaco.editor.getModel(), langMap[ext] || 'plaintext');
+  }
+  renderMonacoFiles();
+}
+
 window.openMonacoFile = async function(filePath) {
   try {
-    // Convert relative path to absolute path
-    const absolutePath = filePath.startsWith('/')
-      ? filePath
-      : `${state.monaco.projectPath}/${filePath}`;
-    const result = await API.readFile(absolutePath);
-    state.monaco.currentFile = absolutePath;
+    // filePath should always be absolute now
+    console.log('[OPEN FILE] Path:', filePath);
+    console.log('[OPEN FILE] Starts with /:', filePath.startsWith('/'));
+
+    const result = await API.readFile(filePath);
+    state.monaco.currentFile = filePath;
 
     if (state.monaco.editor) {
       const ext = filePath.split('.').pop();
@@ -1760,6 +1908,7 @@ window.openMonacoFile = async function(filePath) {
     }
     renderMonacoFiles();
   } catch (err) {
+    console.error('[OPEN FILE] Error:', err);
     showToast(err.toString(), 'danger');
   }
 };
@@ -1774,6 +1923,152 @@ async function saveMonacoFile() {
     showToast(err.toString(), 'danger');
   }
 }
+
+// ============================================
+// Live Server Functions
+// ============================================
+
+async function checkLiveServerStatus() {
+  if (!state.monaco.taskId) return;
+
+  try {
+    const status = await API.getLiveServerStatus(state.monaco.taskId);
+    state.monaco.liveServerRunning = status.running;
+    state.monaco.liveServerUrl = status.url || null;
+    updateLiveServerUI();
+  } catch (err) {
+    console.error('[LIVE SERVER] Failed to check status:', err);
+  }
+}
+
+function startLiveServerPolling() {
+  // Clear existing interval
+  stopLiveServerPolling();
+
+  // Check immediately
+  checkLiveServerStatus();
+
+  // Set up polling every 5 seconds
+  state.monaco.liveServerInterval = setInterval(checkLiveServerStatus, 5000);
+}
+
+function stopLiveServerPolling() {
+  if (state.monaco.liveServerInterval) {
+    clearInterval(state.monaco.liveServerInterval);
+    state.monaco.liveServerInterval = null;
+  }
+}
+
+function updateLiveServerUI() {
+  const btn = document.getElementById('btnLiveServer');
+  const btnText = document.getElementById('btnLiveServerText');
+  const statusEl = document.getElementById('liveServerStatus');
+
+  console.log('[LIVE SERVER UI] updateLiveServerUI called');
+  console.log('[LIVE SERVER UI] liveServerRunning:', state.monaco.liveServerRunning);
+  console.log('[LIVE SERVER UI] liveServerUrl:', state.monaco.liveServerUrl);
+  console.log('[LIVE SERVER UI] openServerUrl:', state.monaco.openServerUrl);
+
+  if (!btn || !btnText) {
+    console.log('[LIVE SERVER UI] Button elements not found');
+    return;
+  }
+
+  if (state.monaco.liveServerRunning && state.monaco.liveServerUrl) {
+    // Server is running - show stop button
+    console.log('[LIVE SERVER UI] Setting button to STOP state');
+    btn.classList.remove('is-success');
+    btn.classList.add('is-danger');
+    btnText.textContent = 'STOP SERVER';
+    if (statusEl) {
+      const displayUrl = state.monaco.openServerUrl || state.monaco.liveServerUrl;
+      statusEl.innerHTML = '<a href="' + displayUrl + '" target="_blank" style="color: #48c774;">Running at ' + displayUrl + '</a>';
+      console.log('[LIVE SERVER UI] Status updated with URL:', displayUrl);
+    }
+  } else {
+    // Server is not running - show start button
+    console.log('[LIVE SERVER UI] Setting button to START state');
+    btn.classList.remove('is-danger');
+    btn.classList.add('is-success');
+    btnText.textContent = 'LIVE SERVER';
+    if (statusEl) {
+      statusEl.textContent = '';
+    }
+  }
+}
+
+window.toggleLiveServer = async function() {
+  console.log('[LIVE SERVER] Toggle clicked');
+  console.log('[LIVE SERVER] taskId:', state.monaco.taskId);
+  console.log('[LIVE SERVER] projectPath:', state.monaco.projectPath);
+  console.log('[LIVE SERVER] currentFile:', state.monaco.currentFile);
+  console.log('[LIVE SERVER] liveServerRunning:', state.monaco.liveServerRunning);
+
+  if (!state.monaco.taskId || !state.monaco.projectPath) {
+    console.error('[LIVE SERVER] Missing taskId or projectPath');
+    showToast('No task selected', 'warning');
+    return;
+  }
+
+  const btn = document.getElementById('btnLiveServer');
+  const btnText = document.getElementById('btnLiveServerText');
+
+  // Show loading state
+  if (btn) btn.disabled = true;
+  if (btnText) btnText.textContent = 'WORKING...';
+
+  try {
+    if (state.monaco.liveServerRunning) {
+      // Stop the server
+      console.log('[LIVE SERVER] Stopping server...');
+      showToast('Stopping live server...', 'info');
+      const stopResult = await API.stopLiveServer(state.monaco.taskId);
+      console.log('[LIVE SERVER] Stop result:', stopResult);
+      state.monaco.liveServerRunning = false;
+      state.monaco.liveServerUrl = null;
+      showToast('Live server stopped!', 'success');
+    } else {
+      // Start the server - pass current file if one is open
+      console.log('[LIVE SERVER] Starting server...');
+      const startFile = state.monaco.currentFile || null;
+      console.log('[LIVE SERVER] Calling API.startLiveServer with:', {
+        taskId: state.monaco.taskId,
+        projectPath: state.monaco.projectPath,
+        startFile: startFile
+      });
+      showToast('Starting live server...', 'info');
+
+      const result = await API.startLiveServer(state.monaco.taskId, state.monaco.projectPath, startFile);
+      console.log('[LIVE SERVER] Start result:', result);
+
+      // Update state with server info
+      state.monaco.liveServerRunning = true;
+      state.monaco.liveServerUrl = result.url;
+      state.monaco.openServerUrl = result.openUrl || result.url;
+
+      console.log('[LIVE SERVER] Server running, updating UI');
+      console.log('[LIVE SERVER] URL:', result.url);
+      console.log('[LIVE SERVER] Open URL:', state.monaco.openServerUrl);
+
+      showToast('Live server started!', 'success');
+
+      // Auto-open in new tab with the file-specific URL if available
+      const openUrl = result.openUrl || result.url;
+      console.log('[LIVE SERVER] Opening new tab with URL:', openUrl);
+      setTimeout(() => {
+        window.open(openUrl, '_blank');
+      }, 500);
+    }
+    updateLiveServerUI();
+  } catch (err) {
+    console.error('[LIVE SERVER] Error:', err);
+    showToast(err.message || 'Failed to toggle live server', 'danger');
+    // Reset button state on error
+    updateLiveServerUI();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+};
 
 // Drag and drop
 function initDragDrop() {

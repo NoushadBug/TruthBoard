@@ -190,6 +190,30 @@ const API = {
   },
   validateFolder(path) {
     return this.request(`/api/folder/validate?path=${encodeURIComponent(path)}`);
+  },
+
+  // Live Server
+  startLiveServer(taskId, projectPath, startFile = null) {
+    console.log('[API] startLiveServer called with:', taskId, projectPath, startFile);
+    return this.request('/api/live-server/start', {
+      method: 'POST',
+      body: JSON.stringify({ taskId, projectPath, startFile })
+    }).then(result => {
+      console.log('[API] startLiveServer result:', result);
+      return result;
+    }).catch(err => {
+      console.error('[API] startLiveServer error:', err);
+      throw err;
+    });
+  },
+  stopLiveServer(taskId) {
+    return this.request('/api/live-server/stop', {
+      method: 'POST',
+      body: JSON.stringify({ taskId })
+    });
+  },
+  getLiveServerStatus(taskId) {
+    return this.request(`/api/live-server/${taskId}/status`);
   }
 };
 

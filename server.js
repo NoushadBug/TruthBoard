@@ -57,7 +57,7 @@ function loadBoards() {
           // Initialize sessionInfo if missing
           if (!task.sessionInfo) {
             task.sessionInfo = {
-              sessionName: `truthboard-${task.id}`,
+              sessionName: `truthB-${task.id}`,
               sessionStartedAt: null,
               sessionPid: null,
               sessionMode: 'tmux',
@@ -114,7 +114,7 @@ function saveBoards(boards) {
 }
 
 function isSessionRunning(taskId) {
-  const sessionName = `truthboard-${taskId}`;
+  const sessionName = `truthB-${taskId}`;
   try {
     execSync(`tmux has-session -t "${sessionName}" 2>/dev/null`, { stdio: 'ignore' });
     return true;
@@ -146,7 +146,7 @@ function getProjectPathForTask(taskId) {
 
 // Create a pty that attaches to the tmux session
 function createTmuxPty(taskId) {
-  const sessionName = `truthboard-${taskId}`;
+  const sessionName = `truthB-${taskId}`;
   const projectPath = getProjectPathForTask(taskId);
 
   // Create a pty that runs tmux attach to the existing session
@@ -173,7 +173,7 @@ wss.on('connection', (ws, req) => {
 
   console.log(`Terminal client connected for task: ${taskId}`);
 
-  const sessionName = `truthboard-${taskId}`;
+  const sessionName = `truthB-${taskId}`;
 
   // Check if the tmux session is running
   const sessionRunning = isSessionRunning(taskId);
@@ -467,7 +467,7 @@ app.post('/api/boards/:boardId/projects/:projectId/tasks', (req, res) => {
     sessionRunning: false,
     aiAgent: req.body.aiAgent || { autoStart: true, executor: 'CLAUDE_CODE', shellOnly: false },
     sessionInfo: {
-      sessionName: `truthboard-task-${Date.now()}`,
+      sessionName: `truthB-task-${Date.now()}`,
       sessionStartedAt: null,
       sessionPid: null,
       sessionMode: 'tmux',
@@ -592,7 +592,7 @@ app.post('/api/boards/:boardId/tasks/:taskId/move', (req, res) => {
 // ============================================
 
 function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', taskDescription = '', sessionMode = 'tmux') {
-  const sessionName = `truthboard-${taskId}`;
+  const sessionName = `truthB-${taskId}`;
 
   // Validate path
   if (!fs.existsSync(projectPath)) {
@@ -718,7 +718,7 @@ function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', t
 }
 
 function stopSession(taskId) {
-  const sessionName = `truthboard-${taskId}`;
+  const sessionName = `truthB-${taskId}`;
   let killedTmux = false;
 
   try {
@@ -824,7 +824,7 @@ app.post('/api/terminal/attach', (req, res) => {
     return res.status(400).json({ error: 'taskId is required' });
   }
 
-  const sessionName = `truthboard-${taskId}`;
+  const sessionName = `truthB-${taskId}`;
   const attachCommand = `tmux attach-session -t "${sessionName}"`;
 
   try {
@@ -998,7 +998,7 @@ app.post('/api/sessions/:taskId/send', (req, res) => {
     return res.status(400).json({ error: 'command is required' });
   }
 
-  const sessionName = `truthboard-${taskId}`;
+  const sessionName = `truthB-${taskId}`;
 
   try {
     // Check if session is running
@@ -1030,7 +1030,7 @@ app.post('/api/sessions/:taskId/send', (req, res) => {
 app.post('/api/sessions/:taskId/interrupt', (req, res) => {
   const { taskId } = req.params;
 
-  const sessionName = `truthboard-${taskId}`;
+  const sessionName = `truthB-${taskId}`;
 
   try {
     // Check if session is running
@@ -1056,7 +1056,7 @@ app.post('/api/sessions/:taskId/paste', (req, res) => {
   const { taskId } = req.params;
   const { text, type } = req.body;
 
-  const sessionName = `truthboard-${taskId}`;
+  const sessionName = `truthB-${taskId}`;
 
   try {
     // Check if session is running
@@ -1087,6 +1087,321 @@ app.post('/api/sessions/:taskId/paste', (req, res) => {
     console.error('Failed to paste:', err);
     res.status(500).json({ error: 'Failed to paste' });
   }
+});
+
+// ============================================
+// Live Server Management
+// ============================================
+
+// Track running live servers: { taskId: { port, pid, projectPath, url, startedAt } }
+const liveServers = new Map();
+const LIVE_SERVER_START_PORT = 5500;
+let nextLiveServerPort = LIVE_SERVER_START_PORT;
+
+function findAvailablePort() {
+  let port = nextLiveServerPort;
+  while (port < 65535) {
+    try {
+      execSync(`lsof -i :${port} 2>/dev/null || netstat -tuln | grep ":${port}"`, { stdio: 'ignore', timeout: 1000 });
+      // If command succeeded (port in use), try next
+      port++;
+    } catch (e) {
+      // Port is available
+      console.log(`[LIVE SERVER] Found available port: ${port}`);
+      nextLiveServerPort = port + 1; // Next time start from this port + 1
+      return port;
+    }
+  }
+  throw new Error('No available ports found');
+}
+
+function startLiveServer(taskId, projectPath, startFile = null) {
+  // Stop existing server if any
+  if (liveServers.has(taskId)) {
+    console.log('[LIVE SERVER] Stopping existing server for task ' + taskId);
+    stopLiveServer(taskId);
+  }
+
+  const port = findAvailablePort();
+  const serverUrl = 'http://localhost:' + port;
+
+  console.log('[LIVE SERVER] ============================================');
+  console.log('[LIVE SERVER] Starting live server');
+  console.log('[LIVE SERVER] taskId: ' + taskId);
+  console.log('[LIVE SERVER] projectPath: ' + projectPath);
+  console.log('[LIVE SERVER] port: ' + port);
+  console.log('[LIVE SERVER] serverUrl: ' + serverUrl);
+  console.log('[LIVE SERVER] startFile: ' + (startFile || '(none)'));
+
+  try {
+    // Use Python's built-in HTTP server
+    var pythonCommand = 'cd "' + projectPath + '" && python3 -m http.server ' + port + ' --bind 0.0.0.0';
+
+    console.log('[LIVE SERVER] Command: ' + pythonCommand);
+
+    const serverProcess = spawn('bash', ['-c', pythonCommand], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true
+    });
+
+    // Don't wait for the process, let it run in background
+    serverProcess.unref();
+
+    console.log('[LIVE SERVER] Process spawned with PID: ' + serverProcess.pid);
+
+    // If there's a start file, add it to the URL
+    var finalUrl = serverUrl;
+    if (startFile) {
+      // Convert absolute path to relative path from project root
+      var relativePath = startFile.replace(projectPath, '').replace(/^\//, '');
+      if (relativePath) {
+        finalUrl = serverUrl + '/' + relativePath;
+        console.log('[LIVE SERVER] Using start file, finalUrl: ' + finalUrl);
+      }
+    }
+
+    // Store server info
+    liveServers.set(taskId, {
+      port: port,
+      pid: serverProcess.pid,
+      projectPath: projectPath,
+      url: serverUrl,
+      openUrl: finalUrl,
+      startFile: startFile,
+      startedAt: new Date().toISOString()
+    });
+
+    console.log('[LIVE SERVER] Server info stored for task ' + taskId);
+
+    // Save to task data
+    saveLiveServerInfo(taskId, {
+      port: port,
+      url: serverUrl,
+      openUrl: finalUrl,
+      startFile: startFile,
+      startedAt: new Date().toISOString()
+    });
+
+    var result = {
+      success: true,
+      url: serverUrl,
+      openUrl: finalUrl,
+      port: port
+    };
+    console.log('[LIVE SERVER] Successfully started, returning: ' + JSON.stringify(result));
+    console.log('[LIVE SERVER] ============================================');
+
+    return result;
+  } catch (e) {
+    console.error('[LIVE SERVER] Failed to start:', e);
+    console.error('[LIVE SERVER] ============================================');
+    throw new Error('Failed to start live server: ' + e.message);
+  }
+}
+
+function stopLiveServer(taskId) {
+  const serverInfo = liveServers.get(taskId);
+  if (!serverInfo) {
+    console.log(`[LIVE SERVER] No server running for task ${taskId}`);
+    return false;
+  }
+
+  try {
+    console.log(`[LIVE SERVER] Stopping for task ${taskId}, PID: ${serverInfo.pid}`);
+
+    // Kill the process and any children (pkill for python processes)
+    try {
+      execSync(`pkill -9 -f "python3 -m http.server ${serverInfo.port}" 2>/dev/null || true`, { stdio: 'ignore' });
+    } catch (e) {
+      // Ignore if pkill fails
+    }
+
+    // Also try direct kill
+    try {
+      execSync(`kill -9 ${serverInfo.pid} 2>/dev/null || true`, { stdio: 'ignore' });
+    } catch (e) {
+      // Ignore if kill fails
+    }
+
+    // Remove from tracking
+    liveServers.delete(taskId);
+
+    // Clear from task data
+    clearLiveServerInfo(taskId);
+
+    console.log(`[LIVE SERVER] Stopped for task ${taskId}`);
+    return true;
+  } catch (e) {
+    console.error(`[LIVE SERVER] Failed to stop:`, e);
+    return false;
+  }
+}
+
+function getLiveServerInfo(taskId) {
+  const serverInfo = liveServers.get(taskId);
+  if (!serverInfo) {
+    return { running: false };
+  }
+
+  // Check if process is still alive
+  try {
+    process.kill(serverInfo.pid, 0); // Signal 0 checks if process exists
+    return {
+      running: true,
+      url: serverInfo.url,
+      port: serverInfo.port,
+      startedAt: serverInfo.startedAt
+    };
+  } catch (e) {
+    // Process is dead, clean up
+    liveServers.delete(taskId);
+    return { running: false };
+  }
+}
+
+function saveLiveServerInfo(taskId, info) {
+  try {
+    const boards = loadBoards();
+    for (const board of boards) {
+      for (const project of board.projects) {
+        const task = project.tasks.find(t => t.id === taskId);
+        if (task) {
+          task.liveServer = {
+            ...info,
+            taskId
+          };
+          // Also update session info
+          if (!task.sessionInfo) {
+            task.sessionInfo = {
+              sessionName: `truthB-${taskId}`,
+              sessionStartedAt: null,
+              sessionPid: null,
+              sessionMode: 'tmux',
+              lastActivity: null
+            };
+          }
+          saveBoards(boards);
+          return;
+        }
+      }
+    }
+  } catch (e) {
+    console.error('[LIVE SERVER] Failed to save info:', e);
+  }
+}
+
+function clearLiveServerInfo(taskId) {
+  try {
+    const boards = loadBoards();
+    for (const board of boards) {
+      for (const project of board.projects) {
+        const task = project.tasks.find(t => t.id === taskId);
+        if (task && task.liveServer) {
+          delete task.liveServer;
+          saveBoards(boards);
+          return;
+        }
+      }
+    }
+  } catch (e) {
+    console.error('[LIVE SERVER] Failed to clear info:', e);
+  }
+}
+
+function restoreLiveServers() {
+  try {
+    const boards = loadBoards();
+    for (const board of boards) {
+      for (const project of board.projects) {
+        for (const task of project.tasks || []) {
+          if (task.liveServer) {
+            const serverInfo = getLiveServerInfo(task.id);
+            if (!serverInfo.running) {
+              // Server not running, clear stale info
+              console.log(`[LIVE SERVER] Clearing stale server info for task ${task.id}`);
+              delete task.liveServer;
+            }
+          }
+        }
+      }
+    }
+    saveBoards(boards);
+  } catch (e) {
+    console.error('[LIVE SERVER] Failed to restore servers:', e);
+  }
+}
+
+// API Endpoints
+
+app.post('/api/live-server/start', (req, res) => {
+  const { taskId, projectPath, startFile } = req.body;
+
+  console.log('[LIVE SERVER API] ============================================');
+  console.log('[LIVE SERVER API] Start request received');
+  console.log('[LIVE SERVER API] taskId:', taskId);
+  console.log('[LIVE SERVER API] projectPath:', projectPath);
+  console.log('[LIVE SERVER API] startFile:', startFile);
+
+  if (!taskId || !projectPath) {
+    console.log('[LIVE SERVER API] ERROR: Missing required parameters');
+    return res.status(400).json({ error: 'taskId and projectPath are required' });
+  }
+
+  try {
+    console.log('[LIVE SERVER API] Calling startLiveServer...');
+    const result = startLiveServer(taskId, projectPath, startFile);
+    console.log('[LIVE SERVER API] Start result:', result);
+    console.log('[LIVE SERVER API] Returning success response');
+    console.log('[LIVE SERVER API] ============================================');
+    res.json(result);
+  } catch (e) {
+    console.log('[LIVE SERVER API] ERROR:', e.message);
+    console.log('[LIVE SERVER API] ============================================');
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/live-server/stop', (req, res) => {
+  const { taskId } = req.body;
+
+  if (!taskId) {
+    return res.status(400).json({ error: 'taskId is required' });
+  }
+
+  const stopped = stopLiveServer(taskId);
+  res.json({ success: stopped });
+});
+
+app.get('/api/live-server/:taskId/status', (req, res) => {
+  const { taskId } = req.params;
+
+  const serverInfo = getLiveServerInfo(taskId);
+  res.json(serverInfo);
+});
+
+// Stop all live servers on shutdown
+process.on('SIGINT', () => {
+  console.log('[LIVE SERVER] Stopping all live servers...');
+  for (const [taskId, serverInfo] of liveServers.entries()) {
+    try {
+      execSync(`kill -9 ${serverInfo.pid} 2>/dev/null || true`, { stdio: 'ignore' });
+    } catch (e) {
+      // Ignore
+    }
+  }
+  process.exit(0);
+});
+
+process.on('SIGTERM', () => {
+  console.log('[LIVE SERVER] Stopping all live servers...');
+  for (const [taskId, serverInfo] of liveServers.entries()) {
+    try {
+      execSync(`kill -9 ${serverInfo.pid} 2>/dev/null || true`, { stdio: 'ignore' });
+    } catch (e) {
+      // Ignore
+    }
+  }
+  process.exit(0);
 });
 
 // ============================================
@@ -1227,11 +1542,15 @@ app.get('/api/folder/list', (req, res) => {
 app.get('/api/files/read', (req, res) => {
   const { path: filePath } = req.query;
 
+  console.log('[READ] Request path:', filePath);
+  console.log('[READ] Path exists:', fs.existsSync(filePath));
+
   if (!filePath) {
     return res.status(400).json({ error: 'Path is required' });
   }
 
   if (!fs.existsSync(filePath)) {
+    console.log('[READ] File not found:', filePath);
     return res.status(404).json({ error: 'File not found' });
   }
 
@@ -1244,6 +1563,7 @@ app.get('/api/files/read', (req, res) => {
     const content = fs.readFileSync(filePath, 'utf-8');
     res.json({ content });
   } catch (e) {
+    console.error('[READ] Error:', e);
     res.status(500).json({ error: e.message });
   }
 });
@@ -1287,8 +1607,8 @@ app.get('/api/files/list', (req, res) => {
       const entries = fs.readdirSync(currentPath, { withFileTypes: true });
 
       for (const entry of entries) {
-        // Skip hidden files and node_modules
-        if (entry.name.startsWith('.') || entry.name === 'node_modules' || entry.name === '.git') {
+        // Skip only node_modules for performance (hidden files now shown)
+        if (entry.name === 'node_modules') {
           continue;
         }
 
@@ -1328,6 +1648,10 @@ app.get('/api/files/list', (req, res) => {
 app.post('/api/files/create', (req, res) => {
   const { path: filePath, type = 'file', content = '' } = req.body;
 
+  console.log('[CREATE] Request body:', req.body);
+  console.log('[CREATE] File path:', filePath);
+  console.log('[CREATE] Type:', type);
+
   if (!filePath) {
     return res.status(400).json({ error: 'Path is required' });
   }
@@ -1344,8 +1668,11 @@ app.post('/api/files/create', (req, res) => {
       // Create file with content
       fs.writeFileSync(filePath, content || '', 'utf-8');
     }
+    console.log('[CREATE] Success, file created:', filePath);
+    console.log('[CREATE] File exists after create:', fs.existsSync(filePath));
     res.json({ success: true, path: filePath });
   } catch (e) {
+    console.error('[CREATE] Error:', e);
     res.status(500).json({ error: e.message });
   }
 });
@@ -1354,12 +1681,16 @@ app.post('/api/files/create', (req, res) => {
 app.delete('/api/files/delete', (req, res) => {
   const { path: filePath } = req.body;
 
+  console.log('[DELETE] Request body:', req.body);
+  console.log('[DELETE] File path:', filePath);
+
   if (!filePath) {
     return res.status(400).json({ error: 'Path is required' });
   }
 
   try {
     if (!fs.existsSync(filePath)) {
+      console.log('[DELETE] File does not exist:', filePath);
       return res.status(404).json({ error: 'File not found' });
     }
 
@@ -1369,8 +1700,10 @@ app.delete('/api/files/delete', (req, res) => {
     } else {
       fs.unlinkSync(filePath);
     }
+    console.log('[DELETE] Successfully deleted:', filePath);
     res.json({ success: true });
   } catch (e) {
+    console.error('[DELETE] Error:', e);
     res.status(500).json({ error: e.message });
   }
 });
@@ -1410,6 +1743,9 @@ app.get('/api/boards/:id', (req, res) => {
 
   res.json(board);
 });
+
+// Restore live servers state on startup
+restoreLiveServers();
 
 // Start server
 server.listen(PORT, HOST, () => {
