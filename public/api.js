@@ -105,6 +105,12 @@ const API = {
   getTaskLogs(taskId) {
     return this.request(`/api/sessions/${taskId}/logs`);
   },
+  sendCommandToSession(taskId, command) {
+    return this.request(`/api/sessions/${taskId}/send`, {
+      method: 'POST',
+      body: JSON.stringify({ command })
+    });
+  },
 
   // Terminal & Editor
   openTerminal(taskId, projectPath) {

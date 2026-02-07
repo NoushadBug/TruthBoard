@@ -44,8 +44,8 @@ const state = {
     editor: null,
     projectPath: '',
     files: [],
-    fileTree: {},  // New: tree structure
-    expandedFolders: new Set(),  // New: track expanded folders
+    fileTree: {},
+    expandedFolders: new Set(),
     fileSearch: ''
   },
   taskDetail: {
@@ -53,6 +53,11 @@ const state = {
     task: null,
     activeTab: 'details',
     updateInterval: null
+  },
+  xterm: {
+    loaded: false,
+    loading: false,
+    terminal: null
   }
 };
 
@@ -950,9 +955,9 @@ function switchTaskDetailTab(tabName) {
   document.getElementById('task-detail-content-details').style.display = tabName === 'details' ? 'block' : 'none';
   document.getElementById('task-detail-content-logs').style.display = tabName === 'logs' ? 'block' : 'none';
 
-  // Load logs only when switching to logs tab
+  // Load xterm and logs when switching to logs tab
   if (tabName === 'logs' && state.taskDetail.taskId) {
-    loadTaskLogs();
+    loadXTermAndLogs();
   }
 }
 
@@ -972,6 +977,131 @@ async function loadTaskLogs() {
 async function refreshTaskLogs() {
   await loadTaskLogs();
   showToast('Logs refreshed!', 'success');
+}
+
+// Load xterm.js on-demand
+async function loadXTerm() {
+  if (state.xterm.loaded || state.xterm.loading) return;
+
+  state.xterm.loading = true;
+
+  return new Promise((resolve, reject) => {
+    // Load xterm.js CSS
+    const cssLink = document.createElement('link');
+    cssLink.rel = 'stylesheet';
+    cssLink.href = 'https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css';
+    document.head.appendChild(cssLink);
+
+    // Load xterm.js
+    const script = document.createElement('script');
+    script.src = 'https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.js';
+    script.onload = () => {
+      state.xterm.loaded = true;
+      state.xterm.loading = false;
+      initXTerm();
+      resolve();
+    };
+    script.onerror = () => {
+      state.xterm.loading = false;
+      reject(new Error('Failed to load xterm.js'));
+    };
+    document.head.appendChild(script);
+  });
+}
+
+function initXTerm() {
+  const container = document.getElementById('terminal-container');
+  if (!container || state.xterm.terminal) return;
+
+  // Create terminal instance
+  state.xterm.terminal = new Terminal({
+    cursorBlink: true,
+    fontSize: 14,
+    fontFamily: 'Space Mono, monospace',
+    theme: {
+      background: '#1e1e1e',
+      foreground: '#d4d4d4',
+      cursor: '#d4d4d4',
+      selection: '#264f78'
+    },
+    rows: 24,
+    cols: 80
+  });
+
+  // Attach to container
+  state.xterm.terminal.open(container);
+
+  // Welcome message
+  state.xterm.terminal.write('\r\n\x1b[1;36mTruthBoard Terminal\x1b[0m\r\n');
+  state.xterm.terminal.write('Type a command and press Enter to send.\r\n\n');
+}
+
+async function loadXTermAndLogs() {
+  // Load xterm.js if not loaded
+  if (!state.xterm.loaded) {
+    try {
+      await loadXTerm();
+    } catch (err) {
+      debugError('Failed to load xterm.js:', err);
+      showToast('Failed to load terminal', 'danger');
+      return;
+    }
+  }
+
+  // Create terminal if not exists
+  if (!state.xterm.terminal) {
+    initXTerm();
+  }
+
+  // Clear terminal and load logs
+  if (state.xterm.terminal) {
+    state.xterm.terminal.clear();
+    await loadTaskLogsToTerminal();
+  }
+}
+
+async function loadTaskLogsToTerminal() {
+  if (!state.xterm.terminal || !state.taskDetail.taskId) return;
+
+  try {
+    const result = await API.getTaskLogs(state.taskDetail.taskId);
+    const logs = result.logs || '';
+
+    if (logs) {
+      state.xterm.terminal.write(logs);
+    } else {
+      state.xterm.terminal.write('\r\n\x1b[90mNo logs available...\x1b[0m\r\n');
+    }
+  } catch (err) {
+    debugError('Failed to load logs:', err);
+    state.xterm.terminal.write('\r\n\x1b[91mFailed to load logs.\x1b[0m\r\n');
+  }
+}
+
+async function sendTerminalCommand() {
+  const input = document.getElementById('terminalInput');
+  const command = input?.value?.trim();
+
+  if (!command) {
+    showToast('Enter a command', 'warning');
+    return;
+  }
+
+  if (!state.taskDetail.taskId) {
+    showToast('No task selected', 'warning');
+    return;
+  }
+
+  try {
+    await API.sendCommandToSession(state.taskDetail.taskId, command);
+    if (input) input.value = '';
+    showToast('Command sent!', 'success');
+
+    // Refresh logs after a short delay to see the command output
+    setTimeout(() => loadTaskLogs(), 500);
+  } catch (err) {
+    showToast(err.toString(), 'danger');
+  }
 }
 
 function startTaskDetailPolling() {
@@ -1486,6 +1616,14 @@ function attachEventListeners() {
 
   // Task detail modal buttons
   document.getElementById('btnRefreshTaskLogs')?.addEventListener('click', refreshTaskLogs);
+  document.getElementById('btnSendTerminal')?.addEventListener('click', sendTerminalCommand);
+
+  // Terminal input - send on Enter key
+  document.getElementById('terminalInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      sendTerminalCommand();
+    }
+  });
 
   // Task detail modal tabs
   document.querySelectorAll('.task-detail-tab').forEach(tab => {

@@ -611,6 +611,24 @@
       flex-wrap: wrap;
     }
 
+    /* Override Bulma tags margin */
+    .tags:not(:last-child) {
+      margin-bottom: 0 !important;
+    }
+
+    /* xterm.js container */
+    #terminal-container {
+      width: 100%;
+      height: 400px;
+      background: #1e1e1e;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .xterm {
+      padding: 8px;
+    }
+
     .tags.has-addons {
       display: inline-flex;
       align-items: center;
@@ -1147,7 +1165,18 @@
           </div>
         </div>
         <div id="task-detail-content-logs" style="display: none;">
-          <div id="taskDetailLogs" class="terminal-output"></div>
+          <div id="terminal-container"></div>
+          <div class="field mt-4" style="margin-top: 1rem !important;">
+            <label class="label is-small">Send Command to Terminal</label>
+            <div class="field has-addons">
+              <div class="control is-expanded">
+                <input id="terminalInput" class="input is-small" type="text" placeholder="Enter command...">
+              </div>
+              <div class="control">
+                <button id="btnSendTerminal" class="button is-small is-accent">Send</button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
       <footer class="modal-card-foot">

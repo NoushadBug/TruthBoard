@@ -794,6 +794,43 @@ app.get('/api/sessions/:taskId/logs', (req, res) => {
   }
 });
 
+app.post('/api/sessions/:taskId/send', (req, res) => {
+  const { taskId } = req.params;
+  const { command } = req.body;
+
+  if (!command) {
+    return res.status(400).json({ error: 'command is required' });
+  }
+
+  const sessionName = `truthboard-${taskId}`;
+
+  try {
+    // Check if session is running
+    if (!isSessionRunning(taskId)) {
+      return res.status(400).json({ error: 'Session is not running' });
+    }
+
+    // Escape the command for shell
+    const escapedCommand = command
+      .replace(/\\/g, '\\\\')
+      .replace(/"/g, '\\"')
+      .replace(/\$/g, '\\$')
+      .replace(/`/g, '\\`')
+      .replace(/'/g, "\\'");
+
+    // Send command to tmux session and press Enter
+    execSync(
+      `tmux send-keys -t "${sessionName}" "${escapedCommand}" Enter`,
+      { stdio: 'ignore' }
+    );
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Failed to send command:', err);
+    res.status(500).json({ error: 'Failed to send command' });
+  }
+});
+
 // ============================================
 // Folder Picker - Native dialog for selecting directories
 // ============================================
