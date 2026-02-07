@@ -820,7 +820,7 @@ app.post('/api/sessions/:taskId/send', (req, res) => {
 
     // Send command to tmux session and press Enter
     execSync(
-      `tmux send-keys -t "${sessionName}" "${escapedCommand}" Enter`,
+      `tmux send-keys -t "${sessionName}" "${escapedCommand}" C-m`,
       { stdio: 'ignore' }
     );
 
@@ -828,6 +828,68 @@ app.post('/api/sessions/:taskId/send', (req, res) => {
   } catch (err) {
     console.error('Failed to send command:', err);
     res.status(500).json({ error: 'Failed to send command' });
+  }
+});
+
+app.post('/api/sessions/:taskId/interrupt', (req, res) => {
+  const { taskId } = req.params;
+
+  const sessionName = `truthboard-${taskId}`;
+
+  try {
+    // Check if session is running
+    if (!isSessionRunning(taskId)) {
+      return res.status(400).json({ error: 'Session is not running' });
+    }
+
+    // Send Ctrl+C to interrupt the current process
+    execSync(
+      `tmux send-keys -t "${sessionName}" C-c`,
+      { stdio: 'ignore' }
+    );
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Failed to send interrupt:', err);
+    res.status(500).json({ error: 'Failed to send interrupt' });
+  }
+});
+
+// Handle paste operations (text and images)
+app.post('/api/sessions/:taskId/paste', (req, res) => {
+  const { taskId } = req.params;
+  const { text, type } = req.body;
+
+  const sessionName = `truthboard-${taskId}`;
+
+  try {
+    // Check if session is running
+    if (!isSessionRunning(taskId)) {
+      return res.status(400).json({ error: 'Session is not running' });
+    }
+
+    if (type === 'text' && text) {
+      // Escape the text for shell
+      const escapedText = text
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"')
+        .replace(/\$/g, '\\$')
+        .replace(/`/g, '\\`')
+        .replace(/'/g, "\\'");
+
+      // Send the text to tmux (bracketed paste mode for better compatibility)
+      execSync(
+        `tmux send-keys -t "${sessionName}" "${escapedText}"`,
+        { stdio: 'ignore' }
+      );
+
+      res.json({ success: true });
+    } else {
+      res.status(400).json({ error: 'Invalid paste type or empty content' });
+    }
+  } catch (err) {
+    console.error('Failed to paste:', err);
+    res.status(500).json({ error: 'Failed to paste' });
   }
 });
 

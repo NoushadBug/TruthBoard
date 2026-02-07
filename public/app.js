@@ -99,8 +99,12 @@ function closeModal(id) {
     state.taskDetail.taskId = null;
     state.taskDetail.task = null;
     state.taskDetail.activeTab = 'details';
-    // Clear logs from DOM
-    document.getElementById('taskDetailLogs').textContent = '';
+
+    // Dispose xterm terminal to free memory
+    if (state.xterm.terminal) {
+      state.xterm.terminal.dispose();
+      state.xterm.terminal = null;
+    }
   }
 
   // Clean up Monaco when closing Monaco modal to free memory
@@ -931,9 +935,6 @@ function openTaskDetailModal(taskId) {
   // Reset to details tab
   switchTaskDetailTab('details');
 
-  // Clear logs
-  document.getElementById('taskDetailLogs').textContent = '';
-
   // Start 1-minute polling for task updates
   startTaskDetailPolling();
 
@@ -1017,7 +1018,7 @@ function initXTerm() {
   state.xterm.terminal = new Terminal({
     cursorBlink: true,
     fontSize: 14,
-    fontFamily: 'Space Mono, monospace',
+    fontFamily: 'Cascadia Code, monospace',
     theme: {
       background: '#1e1e1e',
       foreground: '#d4d4d4',
@@ -1093,14 +1094,138 @@ async function sendTerminalCommand() {
   }
 
   try {
+    // Write command to terminal (no leading newline - appears at cursor)
+    if (state.xterm.terminal) {
+      state.xterm.terminal.write('\r\x1b[K'); // Clear current line
+      state.xterm.terminal.write('\x1b[1;36m$\x1b[0m ' + command + '\r\n');
+    }
+
     await API.sendCommandToSession(state.taskDetail.taskId, command);
     if (input) input.value = '';
     showToast('Command sent!', 'success');
 
     // Refresh logs after a short delay to see the command output
-    setTimeout(() => loadTaskLogs(), 500);
+    setTimeout(async () => {
+      if (state.xterm.terminal) {
+        const result = await API.getTaskLogs(state.taskDetail.taskId);
+        const logs = result.logs || '';
+        // Only write new content (simplified - just append everything)
+        state.xterm.terminal.write(logs);
+      }
+    }, 500);
   } catch (err) {
     showToast(err.toString(), 'danger');
+    if (state.xterm.terminal) {
+      state.xterm.terminal.write('\r\n\x1b[91mError: ' + err.toString() + '\x1b[0m\r\n');
+    }
+  }
+}
+
+async function interruptTerminal() {
+  if (!state.taskDetail.taskId) {
+    showToast('No task selected', 'warning');
+    return;
+  }
+
+  try {
+    // Write Ctrl+C indication to terminal
+    if (state.xterm.terminal) {
+      state.xterm.terminal.write('^C\r\n');
+    }
+
+    await API.interruptSession(state.taskDetail.taskId);
+    showToast('Interrupt sent (Ctrl+C)', 'success');
+
+    // Refresh logs after a short delay
+    setTimeout(async () => {
+      if (state.xterm.terminal) {
+        const result = await API.getTaskLogs(state.taskDetail.taskId);
+        const logs = result.logs || '';
+        state.xterm.terminal.write(logs);
+      }
+    }, 300);
+  } catch (err) {
+    showToast(err.toString(), 'danger');
+    if (state.xterm.terminal) {
+      state.xterm.terminal.write('\r\n\x1b[91mError: ' + err.toString() + '\x1b[0m\r\n');
+    }
+  }
+}
+
+// Paste from clipboard to terminal
+async function pasteToTerminal() {
+  if (!state.taskDetail.taskId) {
+    showToast('No task selected', 'warning');
+    return;
+  }
+
+  try {
+    // Try to get text from clipboard
+    const text = await navigator.clipboard.readText();
+
+    if (!text) {
+      showToast('Clipboard is empty', 'warning');
+      return;
+    }
+
+    // Send to terminal
+    await API.pasteToSession(state.taskDetail.taskId, text, 'text');
+
+    // Show in xterm
+    if (state.xterm.terminal) {
+      state.xterm.terminal.write(text);
+    }
+
+    showToast('Pasted to terminal', 'success');
+
+    // Refresh logs
+    setTimeout(async () => {
+      if (state.xterm.terminal) {
+        const result = await API.getTaskLogs(state.taskDetail.taskId);
+        const logs = result.logs || '';
+        state.xterm.terminal.write(logs);
+      }
+    }, 300);
+  } catch (err) {
+    // If clipboard API fails, try traditional method
+    debugError('Clipboard API failed:', err);
+    showToast('Could not access clipboard. Use Ctrl+V in the input field.', 'warning');
+  }
+}
+
+// Handle paste events on the input field (for images and rich content)
+async function handlePaste(event) {
+  if (!state.taskDetail.taskId) return;
+
+  const items = event.clipboardData?.items;
+  if (!items) return;
+
+  // Check for images
+  for (const item of items) {
+    if (item.type.indexOf('image') !== -1) {
+      event.preventDefault();
+      const file = item.getAsFile();
+      if (file) {
+        showToast(`Image pasted: ${file.name} (${file.type})`, 'info');
+        // TODO: Implement image upload and insert path
+        // For now, just notify the user
+        debugLog('Image paste detected:', file.name, file.type);
+      }
+      return;
+    }
+  }
+
+  // Handle text paste - let it flow naturally but also send to terminal
+  const text = event.clipboardData?.getData('text');
+  if (text && state.xterm.terminal) {
+    // Small delay to let the input field update first
+    setTimeout(() => {
+      if (state.xterm.terminal && state.taskDetail.taskId) {
+        API.pasteToSession(state.taskDetail.taskId, text, 'text').catch(err => {
+          debugError('Failed to paste text:', err);
+        });
+      }
+    }, 100);
   }
 }
 
@@ -1617,6 +1742,11 @@ function attachEventListeners() {
   // Task detail modal buttons
   document.getElementById('btnRefreshTaskLogs')?.addEventListener('click', refreshTaskLogs);
   document.getElementById('btnSendTerminal')?.addEventListener('click', sendTerminalCommand);
+  document.getElementById('btnInterruptTerminal')?.addEventListener('click', interruptTerminal);
+  document.getElementById('btnPasteTerminal')?.addEventListener('click', pasteToTerminal);
+
+  // Terminal input - paste event handler
+  document.getElementById('terminalInput')?.addEventListener('paste', handlePaste);
 
   // Terminal input - send on Enter key
   document.getElementById('terminalInput')?.addEventListener('keydown', (e) => {

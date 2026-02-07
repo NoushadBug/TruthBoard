@@ -4,9 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>TruthBoard</title>
+  <link rel="icon" type="image/png" href="https://cdn-icons-png.freepik.com/256/15598/15598622.png">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bulma@0.9.4/css/bulma.min.css">
   <link href="https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Cascadia+Code:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
   <style>
     :root {
@@ -373,6 +374,8 @@
       border: var(--border-width) solid var(--border-black);
       box-shadow: 4px 4px 0px var(--border-black);
       overflow: hidden;
+      width: 60vw;
+      height: 80vh;
     }
 
     .modal-card-head, .modal-card-foot {
@@ -613,6 +616,10 @@
 
     /* Override Bulma tags margin */
     .tags:not(:last-child) {
+      margin-bottom: 0 !important;
+    }
+
+    .tags:last-child {
       margin-bottom: 0 !important;
     }
 
@@ -1169,13 +1176,24 @@
           <div class="field mt-4" style="margin-top: 1rem !important;">
             <label class="label is-small">Send Command to Terminal</label>
             <div class="field has-addons">
+              <div class="control">
+                <button id="btnInterruptTerminal" class="button is-small is-danger" title="Send Ctrl+C (Interrupt)">
+                  <span class="icon"><i class="bx bx-pause"></i></span>
+                </button>
+              </div>
+              <div class="control">
+                <button id="btnPasteTerminal" class="button is-small" title="Paste from Clipboard">
+                  <span class="icon"><i class="bx bx-clipboard"></i></span>
+                </button>
+              </div>
               <div class="control is-expanded">
-                <input id="terminalInput" class="input is-small" type="text" placeholder="Enter command...">
+                <input id="terminalInput" class="input is-small" type="text" placeholder="Enter command... (Ctrl+V to paste)" autocomplete="off" style="height: 37px;">
               </div>
               <div class="control">
                 <button id="btnSendTerminal" class="button is-small is-accent">Send</button>
               </div>
             </div>
+            <p class="help is-size-7">Press Ctrl+V to paste text, or paste images to upload them</p>
           </div>
         </div>
       </section>

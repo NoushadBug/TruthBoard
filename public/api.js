@@ -111,6 +111,17 @@ const API = {
       body: JSON.stringify({ command })
     });
   },
+  interruptSession(taskId) {
+    return this.request(`/api/sessions/${taskId}/interrupt`, {
+      method: 'POST'
+    });
+  },
+  pasteToSession(taskId, text, type = 'text') {
+    return this.request(`/api/sessions/${taskId}/paste`, {
+      method: 'POST',
+      body: JSON.stringify({ text, type })
+    });
+  },
 
   // Terminal & Editor
   openTerminal(taskId, projectPath) {
