@@ -4,12 +4,26 @@
 // Debug mode - set to false to reduce console output
 const DEBUG = false;
 
+// DOM element cache for frequently accessed elements (performance optimization)
+const domCache = {
+  get: function(id) {
+    if (!this._cache) this._cache = {};
+    if (!this._cache[id]) {
+      this._cache[id] = document.getElementById(id);
+    }
+    return this._cache[id];
+  },
+  clear: function() {
+    this._cache = {};
+  }
+};
+
 function debugLog(...args) {
-  if (DEBUG) debugLog(...args);
+  if (DEBUG) console.log(...args);
 }
 
 function debugError(...args) {
-  if (DEBUG) debugError(...args);
+  if (DEBUG) console.error(...args);
 }
 
 // AI Agent configuration presets
@@ -91,14 +105,45 @@ function showToast(message, type = 'info') {
 // Modal helpers
 function openModal(id) {
   const modal = document.getElementById(id);
-  if (modal) modal.classList.add('is-active');
+  if (modal) {
+    modal.classList.add('is-active');
 
-  // Special handling for Monaco modal - trigger layout update
-  if (id === 'modal-monaco' && state.monaco.editor) {
-    // Small delay to ensure modal is visible
-    setTimeout(() => {
-      state.monaco.editor.layout();
-    }, 100);
+    // Special handling for Monaco modal - ensure editor layout after modal is visible
+    if (id === 'modal-monaco' && state.monaco.editor) {
+      console.log('[MODAL] Monaco modal opened, triggering layout');
+      // Multiple attempts with increasing delays to ensure layout happens
+      setTimeout(() => {
+        const container = document.getElementById('monaco-container');
+        if (container && container.offsetWidth > 0 && container.offsetHeight > 0) {
+          try {
+            state.monaco.editor.layout();
+            console.log('[MODAL] Monaco layout successful (first attempt)');
+          } catch (e) {
+            console.error('[MODAL] Monaco layout failed:', e);
+            setTimeout(() => {
+              try {
+                state.monaco.editor.layout();
+                console.log('[MODAL] Monaco layout successful (second attempt)');
+              } catch (e2) {
+                console.error('[MODAL] Monaco layout failed twice:', e2);
+              }
+            }, 200);
+          }
+        } else {
+          console.log('[MODAL] Container not ready, waiting...');
+          setTimeout(() => {
+            if (state.monaco.editor) {
+              try {
+                state.monaco.editor.layout();
+                console.log('[MODAL] Monaco layout successful (delayed attempt)');
+              } catch (e) {
+                console.error('[MODAL] Monaco layout failed (delayed):', e);
+              }
+            }
+          }, 200);
+        }
+      }, 50);
+    }
   }
 }
 
@@ -135,6 +180,15 @@ function closeModal(id) {
       state.xterm.terminal = null;
     }
 
+    // Remove resize listener to free memory
+    if (state.xterm.resizeHandler) {
+      window.removeEventListener('resize', state.xterm.resizeHandler);
+      state.xterm.resizeHandler = null;
+    }
+    if (state.xterm.fitAddon) {
+      state.xterm.fitAddon = null;
+    }
+
     // Clear the terminal container HTML
     const container = document.getElementById('terminal-container');
     if (container) {
@@ -145,8 +199,20 @@ function closeModal(id) {
   // Clean up Monaco when closing Monaco modal to free memory
   if (id === 'modal-monaco') {
     if (state.monaco.editor) {
-      state.monaco.editor.dispose();
+      try {
+        state.monaco.editor.dispose();
+      } catch (e) {
+        console.error('[MONACO] Error disposing editor:', e);
+      }
       state.monaco.editor = null;
+    }
+    // Clear Monaco container HTML to ensure clean state for next open
+    const container = document.getElementById('monaco-container');
+    if (container) {
+      container.innerHTML = '';
+      // Reset any retry counters
+      delete container._initRetries;
+      delete container._monacoRetries;
     }
     // Clear Monaco state to free memory
     state.monaco.currentFile = null;
@@ -538,6 +604,21 @@ window.handleTaskAction = async function(taskId, action) {
         const aiConfig = task.aiAgent || defaultAIConfig;
         await API.startSession(taskId, task.projectPath, aiConfig, task.title, task.description || '');
         showToast('Session started!', 'success');
+
+        // Auto-connect terminal if we're in the task detail modal with logs tab active
+        if (state.taskDetail.taskId === taskId && state.taskDetail.activeTab === 'logs') {
+          // Wait for session to initialize, then connect
+          await new Promise(resolve => setTimeout(resolve, 3000));
+          try {
+            // Clear container first to remove "SESSION NOT RUNNING" message
+            const container = document.getElementById('terminal-container');
+            if (container) container.innerHTML = '';
+            await loadXTermAndLogs();
+            showToast('Terminal connected!', 'success');
+          } catch (err) {
+            debugError('Failed to auto-connect terminal:', err);
+          }
+        }
         break;
       }
       case 'stop':
@@ -1109,6 +1190,9 @@ function initXTerm() {
   const container = document.getElementById('terminal-container');
   if (!container || state.xterm.terminal) return;
 
+  // Clear container content (e.g., from "SESSION NOT RUNNING" message)
+  container.innerHTML = '';
+
   // Get Terminal from global scope (loaded by ES module)
   const Terminal = window.Terminal;
   const FitAddon = window.FitAddon?.FitAddon;
@@ -1161,12 +1245,13 @@ function initXTerm() {
       fitAddon.fit();
       // Store reference for later use
       state.xterm.fitAddon = fitAddon;
-      // Fit on window resize
-      window.addEventListener('resize', () => {
+      // Fit on window resize - store handler for cleanup
+      state.xterm.resizeHandler = () => {
         if (state.xterm.fitAddon) {
           state.xterm.fitAddon.fit();
         }
-      });
+      };
+      window.addEventListener('resize', state.xterm.resizeHandler);
     }
   } catch (e) {
     debugLog('Fit addon not available');
@@ -1221,6 +1306,15 @@ function showTerminalNotRunningMessage() {
   if (state.xterm.terminal) {
     state.xterm.terminal.dispose();
     state.xterm.terminal = null;
+  }
+
+  // Remove resize listener
+  if (state.xterm.resizeHandler) {
+    window.removeEventListener('resize', state.xterm.resizeHandler);
+    state.xterm.resizeHandler = null;
+  }
+  if (state.xterm.fitAddon) {
+    state.xterm.fitAddon = null;
   }
 
   // Show a message instead
@@ -1503,36 +1597,78 @@ async function openMonaco(taskId) {
   state.monaco.currentPath = task.projectPath; // Track current browsing path
   console.log('[OPEN MONACO] state.monaco.currentPath:', state.monaco.currentPath);
   console.log('[OPEN MONACO] state.monaco.projectPath:', state.monaco.projectPath);
+
+  // Open modal first
   openModal('modal-monaco');
+
+  // Wait a bit for the modal to be fully visible and DOM to update
+  await new Promise(resolve => setTimeout(resolve, 50));
 
   if (!state.monaco.loaded) {
     // Show loading spinner
     const loadingEl = document.getElementById('monaco-loading');
     if (loadingEl) loadingEl.style.display = 'flex';
-    await loadMonaco();
+    try {
+      await loadMonaco();
+    } catch (err) {
+      console.error('[OPEN MONACO] Failed to load Monaco:', err);
+      if (loadingEl) loadingEl.style.display = 'none';
+      showToast('Failed to load code editor', 'danger');
+      return;
+    }
     // Hide loading spinner
     if (loadingEl) loadingEl.style.display = 'none';
   }
+
+  // Always initialize/editor layout when opening modal
+  initMonacoEditor();
 
   await loadMonacoFiles();
   startLiveServerPolling();
 }
 
 async function loadMonaco() {
-  if (state.monaco.loading || state.monaco.loaded) return;
-  state.monaco.loading = true;
+  // If already loaded, resolve immediately
+  if (state.monaco.loaded && window.monaco) {
+    console.log('[MONACO] Already loaded, skipping');
+    return Promise.resolve();
+  }
+  // If currently loading, wait for it to complete
+  if (state.monaco.loading) {
+    console.log('[MONACO] Already loading, waiting...');
+    return new Promise((resolve) => {
+      const checkInterval = setInterval(() => {
+        if (state.monaco.loaded && window.monaco) {
+          clearInterval(checkInterval);
+          resolve();
+        }
+      }, 50);
+    });
+  }
 
-  return new Promise((resolve) => {
+  // Start loading
+  state.monaco.loading = true;
+  console.log('[MONACO] Starting load from CDN...');
+
+  return new Promise((resolve, reject) => {
     const loader = document.createElement('script');
     loader.src = 'https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs/loader.js';
     loader.onload = () => {
+      console.log('[MONACO] Loader script loaded, configuring...');
       window.require.config({ paths: { vs: 'https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs' } });
       window.require(['vs/editor/editor.main'], () => {
+        console.log('[MONACO] Monaco editor loaded successfully');
         state.monaco.loaded = true;
         state.monaco.loading = false;
         initMonacoEditor();
         resolve();
       });
+    };
+    loader.onerror = () => {
+      console.error('[MONACO] Failed to load Monaco from CDN');
+      state.monaco.loading = false;
+      state.monaco.loaded = false;
+      reject(new Error('Failed to load Monaco from CDN'));
     };
     document.head.appendChild(loader);
   });
@@ -1540,7 +1676,92 @@ async function loadMonaco() {
 
 function initMonacoEditor() {
   const container = document.getElementById('monaco-container');
-  if (container && !state.monaco.editor) {
+  if (!container) {
+    console.log('[MONACO] Container not found');
+    return;
+  }
+
+  console.log('[MONACO] Container dimensions:', {
+    offsetWidth: container.offsetWidth,
+    offsetHeight: container.offsetHeight,
+    display: getComputedStyle(container).display,
+    visibility: getComputedStyle(container).visibility
+  });
+
+  // Check if container has valid dimensions
+  if (container.offsetWidth === 0 || container.offsetHeight === 0) {
+    console.log('[MONACO] Container has no dimensions, waiting...');
+    // Wait a bit and try again (max 10 retries)
+    if (!container._initRetries) container._initRetries = 0;
+    if (container._initRetries < 10) {
+      container._initRetries++;
+      setTimeout(() => initMonacoEditor(), 100);
+      return;
+    } else {
+      console.error('[MONACO] Container still has no dimensions after retries, giving up');
+      delete container._initRetries;
+      return;
+    }
+  }
+  delete container._initRetries;
+
+  // Check if editor exists and container is valid
+  if (state.monaco.editor) {
+    console.log('[MONACO] Editor already exists, reusing');
+    // Verify the editor's container is still attached to DOM
+    const editorDomNode = state.monaco.editor.getDomNode();
+    const containerValid = editorDomNode && container.contains(editorDomNode);
+
+    if (!containerValid) {
+      console.log('[MONACO] Editor DOM node not in container, recreating');
+      try {
+        state.monaco.editor.dispose();
+      } catch (e) {
+        // Ignore dispose errors
+      }
+      state.monaco.editor = null;
+      // Fall through to create new editor
+    } else {
+      // Force layout update to handle container size changes
+      try {
+        state.monaco.editor.layout();
+        console.log('[MONACO] Layout updated successfully');
+        return; // Done, no need to create new editor
+      } catch (e) {
+        console.error('[MONACO] Layout failed, recreating:', e);
+        // If layout fails, dispose and recreate
+        try {
+          state.monaco.editor.dispose();
+        } catch (e2) {
+          // Ignore dispose errors
+        }
+        state.monaco.editor = null;
+        // Fall through to create new editor
+      }
+    }
+  }
+
+  // Editor doesn't exist or was disposed - verify Monaco is loaded
+  if (!window.monaco) {
+    console.error('[MONACO] Monaco not loaded yet, cannot create editor');
+    // Wait a bit and try again (max 10 retries)
+    if (!container._monacoRetries) container._monacoRetries = 0;
+    if (container._monacoRetries < 10) {
+      container._monacoRetries++;
+      setTimeout(() => initMonacoEditor(), 200);
+      return;
+    } else {
+      console.error('[MONACO] Monaco still not loaded after retries, giving up');
+      delete container._monacoRetries;
+      return;
+    }
+  }
+  delete container._monacoRetries;
+
+  if (!state.monaco.editor) {
+    console.log('[MONACO] Creating new editor instance');
+    // Clear container first to ensure clean state
+    container.innerHTML = '';
     state.monaco.editor = window.monaco.editor.create(container, {
       value: '// Select a file to edit',
       language: 'javascript',
@@ -1551,6 +1772,7 @@ function initMonacoEditor() {
       scrollBeyondLastLine: false,
       automaticLayout: true
     });
+    console.log('[MONACO] Editor created successfully');
   }
 }
 
@@ -2217,6 +2439,45 @@ async function init() {
   attachEventListeners();
   debugLog('TruthBoard initialized successfully');
 }
+
+// Page unload cleanup - free all resources
+window.addEventListener('beforeunload', () => {
+  debugLog('Page unloading - cleaning up resources');
+
+  // Stop all intervals
+  if (state.taskDetail.updateInterval) {
+    clearInterval(state.taskDetail.updateInterval);
+  }
+
+  if (state.monaco.liveServerInterval) {
+    clearInterval(state.monaco.liveServerInterval);
+  }
+
+  // Close WebSocket connections
+  if (state.xterm.ws) {
+    state.xterm.ws.close();
+  }
+
+  // Dispose Monaco editor
+  if (state.monaco.editor) {
+    try {
+      state.monaco.editor.dispose();
+    } catch (e) {
+      // Ignore disposal errors
+    }
+  }
+
+  // Dispose terminal
+  if (state.xterm.terminal) {
+    try {
+      state.xterm.terminal.dispose();
+    } catch (e) {
+      // Ignore disposal errors
+    }
+  }
+
+  debugLog('Resource cleanup complete');
+});
 
 // Start when DOM and API are ready
 function waitForDependencies() {
