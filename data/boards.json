@@ -16,7 +16,7 @@
             "projectId": "proj-1770398043251",
             "projectName": "marklarson",
             "projectPath": "/mnt/projects/appsscript/marklarson",
-            "sessionRunning": false,
+            "sessionRunning": true,
             "aiAgent": {
               "autoStart": true,
               "executor": "CLAUDE_CODE",

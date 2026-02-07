@@ -550,28 +550,45 @@ function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', t
       setTimeout(() => {
         // Send task title and description to the terminal
         if (taskTitle || taskDescription) {
-          const taskPrompt = taskDescription
-            ? `Task: ${taskTitle}\n\nDescription: ${taskDescription}`
-            : `Task: ${taskTitle}`;
-
-          // Escape the prompt for shell
-          const escapedPrompt = taskPrompt
-            .replace(/\\/g, '\\\\')
-            .replace(/"/g, '\\"')
-            .replace(/\$/g, '\\$')
-            .replace(/`/g, '\\`');
-
           try {
-            execSync(
-              `tmux send-keys -t "${sessionName}" "${escapedPrompt}" Enter`,
-              { stdio: 'ignore' }
-            );
+            // First, clear the line (Ctrl-U) to avoid any partial input
+            execSync(`tmux send-keys -t "${sessionName}" C-u`, { stdio: 'ignore' });
+
+            // Send the task title
+            if (taskTitle) {
+              const safeTitle = taskTitle
+                .replace(/\\/g, '\\\\')
+                .replace(/"/g, '\\"')
+                .replace(/\$/g, '\\$')
+                .replace(/`/g, '\\`');
+              execSync(`tmux send-keys -t "${sessionName}" "${safeTitle}"`, { stdio: 'ignore' });
+            }
+
+            // Send Enter after title
+            execSync(`tmux send-keys -t "${sessionName}" Enter`, { stdio: 'ignore' });
+
+            // Wait a bit for Claude to process
+            setTimeout(() => {
+              // Send the description if present
+              if (taskDescription) {
+                const safeDesc = taskDescription
+                  .replace(/\\/g, '\\\\')
+                  .replace(/"/g, '\\"')
+                  .replace(/\$/g, '\\$')
+                  .replace(/`/g, '\\`')
+                  .replace(/'/g, "\\'");
+                execSync(`tmux send-keys -t "${sessionName}" "${safeDesc}"`, { stdio: 'ignore' });
+              }
+
+              // Send final Enter to submit
+              execSync(`tmux send-keys -t "${sessionName}" Enter`, { stdio: 'ignore' });
+            }, 500);
           } catch (e) {
             // Ignore errors sending the prompt
             console.error('Failed to send task prompt:', e.message);
           }
         }
-      }, 1500); // Wait 1.5 seconds for agent to start
+      }, 2000); // Wait 2 seconds for agent to start
     }
 
     return { success: true, sessionName };

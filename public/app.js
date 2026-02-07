@@ -1,6 +1,17 @@
 // TruthBoard - Web-Only Version with Traditional Event Listeners
 // State management with Petite-Vue for reactive rendering only
 
+// Debug mode - set to false to reduce console output
+const DEBUG = false;
+
+function debugLog(...args) {
+  if (DEBUG) debugLog(...args);
+}
+
+function debugError(...args) {
+  if (DEBUG) debugError(...args);
+}
+
 // AI Agent configuration presets
 const AI_EXECUTORS = [
   { value: 'CLAUDE_CODE', label: 'Claude Code' },
@@ -83,12 +94,21 @@ function closeModal(id) {
     state.taskDetail.taskId = null;
     state.taskDetail.task = null;
     state.taskDetail.activeTab = 'details';
+    // Clear logs from DOM
+    document.getElementById('taskDetailLogs').textContent = '';
   }
 
   // Clean up Monaco when closing Monaco modal to free memory
-  if (id === 'modal-monaco' && state.monaco.editor) {
-    state.monaco.editor.dispose();
-    state.monaco.editor = null;
+  if (id === 'modal-monaco') {
+    if (state.monaco.editor) {
+      state.monaco.editor.dispose();
+      state.monaco.editor = null;
+    }
+    // Clear Monaco state to free memory
+    state.monaco.currentFile = null;
+    state.monaco.files = [];
+    state.monaco.fileTree = {};
+    state.monaco.expandedFolders.clear();
   }
 }
 
@@ -101,7 +121,7 @@ async function loadBoards() {
       await selectBoard(state.boards[0].id);
     }
   } catch (err) {
-    console.error('Failed to load boards:', err);
+    debugError('Failed to load boards:', err);
   }
 }
 
@@ -120,6 +140,19 @@ async function selectBoard(boardId) {
     return;
   }
   try {
+    // Clean up previous board resources
+    if (state.currentBoard) {
+      // Clear sortable instances from previous board
+      const columns = state.currentBoard?.columns || [];
+      columns.forEach(col => {
+        const el = document.getElementById(col.id);
+        if (el && el._sortable) {
+          el._sortable.destroy();
+          el._sortable = null;
+        }
+      });
+    }
+
     const all = await API.getBoards();
     state.currentBoard = all.find(b => b.id === boardId);
     renderBoardSelector();
@@ -127,7 +160,7 @@ async function selectBoard(boardId) {
     // Wait for DOM to update before initializing drag drop
     requestAnimationFrame(() => initDragDrop());
   } catch (err) {
-    console.error('Failed to select board:', err);
+    debugError('Failed to select board:', err);
   }
 }
 
@@ -282,6 +315,9 @@ window.saveBoardEdit = async function() {
 function renderBoardView() {
   const container = document.getElementById('boardView');
   if (!container) return;
+
+  // Clear existing content to free memory
+  container.innerHTML = '';
 
   if (!state.currentBoard) {
     container.innerHTML = '<div class="section"><div class="content has-text-centered"><p class="text-muted">Select or create a board to get started</p></div></div>';
@@ -768,7 +804,7 @@ window.browseProjectPath = async function() {
     }
   } catch (err) {
     // Fallback to prompt if folder picker fails
-    console.error('Folder picker error:', err);
+    debugError('Folder picker error:', err);
     const path = prompt('Enter the full path to your project directory:', '/mnt/projects/');
     if (path) {
       document.getElementById('projectPath').value = path;
@@ -928,7 +964,7 @@ async function loadTaskLogs() {
     const logsContainer = document.getElementById('taskDetailLogs');
     logsContainer.textContent = result.logs || 'No logs available.';
   } catch (err) {
-    console.error('Failed to load logs:', err);
+    debugError('Failed to load logs:', err);
     document.getElementById('taskDetailLogs').textContent = 'Failed to load logs.';
   }
 }
@@ -971,7 +1007,7 @@ function startTaskDetailPolling() {
           statusBadge.innerHTML = `<span class="tag ${statusColors[updatedTask.status] || 'is-info'}">${statusLabels[updatedTask.status] || updatedTask.status}</span>`;
         }
       } catch (err) {
-        console.error('Polling error:', err);
+        debugError('Polling error:', err);
       }
     }
   }, 60000); // 1 minute
@@ -1104,7 +1140,7 @@ async function loadMonacoFiles() {
     state.monaco.fileTree = buildFileTree(state.monaco.files, state.monaco.projectPath);
     renderMonacoFiles();
   } catch (err) {
-    console.error('Failed to load files:', err);
+    debugError('Failed to load files:', err);
     showToast('Failed to load files', 'danger');
   }
 }
@@ -1380,7 +1416,7 @@ function initDragDrop() {
           await API.moveTask(state.currentBoard.id, taskId, newStatus, null);
           await selectBoard(state.currentBoard.id);
         } catch (err) {
-          console.error('Move task error:', err);
+          debugError('Move task error:', err);
           showToast(err.toString(), 'danger');
         }
       }
@@ -1494,12 +1530,12 @@ async function init() {
   try {
     state.systemInfo = await API.getSystemInfo();
   } catch (err) {
-    console.log('Using default system info');
+    debugLog('Using default system info');
   }
 
   await loadBoards();
   attachEventListeners();
-  console.log('TruthBoard initialized successfully');
+  debugLog('TruthBoard initialized successfully');
 }
 
 // Start when DOM and API are ready
