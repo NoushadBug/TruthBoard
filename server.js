@@ -15,10 +15,15 @@ const PORT = 3000;
 const HOST = '0.0.0.0';
 const DATA_DIR = path.join(__dirname, 'data');
 const BOARDS_FILE = path.join(DATA_DIR, 'boards.json');
+const LOGS_DIR = path.join(DATA_DIR, 'logs');
 
 // Ensure data directory exists
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
+}
+// Ensure logs directory exists
+if (!fs.existsSync(LOGS_DIR)) {
+  fs.mkdirSync(LOGS_DIR, { recursive: true });
 }
 
 // Middleware
@@ -499,9 +504,18 @@ function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', t
   stopSession(taskId);
 
   try {
+    // Create log file for this session
+    const logFile = path.join(LOGS_DIR, `${taskId}.log`);
+
     // Create new tmux session with logging
     execSync(
       `tmux new-session -d -s "${sessionName}" -c "${projectPath}"`,
+      { stdio: 'ignore' }
+    );
+
+    // Start logging the tmux session output to file
+    execSync(
+      `tmux pipe-pane -o -t "${sessionName}" "cat >> '${logFile}'"`,
       { stdio: 'ignore' }
     );
 
@@ -744,6 +758,23 @@ app.post('/api/vscode/open', (req, res) => {
 app.get('/api/sessions/:taskId/status', (req, res) => {
   const { taskId } = req.params;
   res.json({ running: isSessionRunning(taskId) });
+});
+
+app.get('/api/sessions/:taskId/logs', (req, res) => {
+  const { taskId } = req.params;
+  const logFile = path.join(LOGS_DIR, `${taskId}.log`);
+
+  try {
+    if (fs.existsSync(logFile)) {
+      const logs = fs.readFileSync(logFile, 'utf-8');
+      res.json({ logs });
+    } else {
+      res.json({ logs: '' });
+    }
+  } catch (err) {
+    console.error('Error reading logs:', err);
+    res.status(500).json({ error: 'Failed to read logs' });
+  }
 });
 
 // ============================================

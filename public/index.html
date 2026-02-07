@@ -94,6 +94,17 @@
       max-width: 1644px;
     }
 
+    /* Override Bulma container max-width at all breakpoints */
+    @media screen and (min-width: 1024px) {
+      .container { max-width: 1644px; }
+    }
+    @media screen and (min-width: 1216px) {
+      .container { max-width: 1644px; }
+    }
+    @media screen and (min-width: 1408px) {
+      .container:not(.is-max-desktop):not(.is-max-widescreen) { max-width: 1644px !important; }
+    }
+
     /* Reduce gaps between columns */
     .columns {
       gap: 0.5rem;
@@ -574,11 +585,6 @@
       padding: 2rem 1rem;
     }
 
-    /* Container max width */
-    .container {
-      max-width: 1400px;
-    }
-
     /* Delete button in task actions */
     .task-action-btn-danger {
       background: var(--neo-red);
@@ -712,6 +718,92 @@
     .tree-toggle.invisible {
       visibility: hidden;
     }
+
+    /* 1. Remove margin-bottom from fields inside level-left */
+    .level-left .field {
+      margin-bottom: 0 !important;
+    }
+
+    /* 2. Right-align Save Changes and Cancel buttons in modal footer */
+    .modal-card-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .modal-card-foot .button-group-right {
+      display: flex;
+      gap: 0.5rem;
+      margin-left: auto;
+    }
+
+    /* 3. Wider columns - reduce gap between columns */
+    .column {
+      padding: 0.25rem !important;
+    }
+
+    /* 5. Task card clickable style */
+    .task-card {
+      cursor: grab;
+    }
+
+    .task-card:active {
+      cursor: grabbing;
+    }
+
+    .task-card .card-content {
+      cursor: pointer;
+    }
+
+    .task-card .card-footer {
+      cursor: default;
+    }
+
+    /* Task detail modal tabs */
+    .task-detail-tabs {
+      display: flex;
+      border-bottom: 2px solid var(--border-black);
+      margin-bottom: 1rem;
+    }
+
+    .task-detail-tab {
+      padding: 0.75rem 1.5rem;
+      cursor: pointer;
+      font-weight: 700;
+      text-transform: uppercase;
+      border: none;
+      background: transparent;
+      transition: all 0.1s ease;
+    }
+
+    .task-detail-tab:hover {
+      background: rgba(0, 0, 0, 0.05);
+    }
+
+    .task-detail-tab.active {
+      background: var(--neo-purple);
+      color: white;
+    }
+
+    /* Terminal output styling */
+    .terminal-output {
+      background: #1e1e1e;
+      color: #d4d4d4;
+      font-family: 'Space Mono', 'Courier New', monospace;
+      padding: 1rem;
+      border-radius: 6px;
+      max-height: 500px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+      font-size: 0.875rem;
+      line-height: 1.4;
+    }
+
+    .terminal-output:empty::before {
+      content: 'No logs available...';
+      color: #666;
+    }
   </style>
 </head>
 <body>
@@ -807,8 +899,10 @@
         </div>
       </section>
       <footer class="modal-card-foot">
-        <button id="btnCreateBoard" class="button is-accent">CREATE</button>
-        <button class="button" data-close="modal-board">CANCEL</button>
+        <div class="button-group-right" style="margin-left: 0;">
+          <button id="btnCreateBoard" class="button is-accent">CREATE</button>
+          <button class="button" data-close="modal-board">CANCEL</button>
+        </div>
       </footer>
     </div>
   </div>
@@ -827,8 +921,10 @@
         </div>
       </section>
       <footer class="modal-card-foot">
-        <button id="openProjectModal" class="button is-accent">ADD PROJECT</button>
-        <button class="button" data-close="modal-projects">CLOSE</button>
+        <div class="button-group-right" style="margin-left: 0;">
+          <button id="openProjectModal" class="button is-accent">ADD PROJECT</button>
+          <button class="button" data-close="modal-projects">CLOSE</button>
+        </div>
       </footer>
     </div>
   </div>
@@ -861,8 +957,10 @@
         </div>
       </section>
       <footer class="modal-card-foot">
-        <button id="btnSaveProject" class="button is-accent">SAVE PROJECT</button>
-        <button class="button" data-close="modal-project">CANCEL</button>
+        <div class="button-group-right" style="margin-left: 0;">
+          <button id="btnSaveProject" class="button is-accent">SAVE PROJECT</button>
+          <button class="button" data-close="modal-project">CANCEL</button>
+        </div>
       </footer>
     </div>
   </div>
@@ -906,8 +1004,10 @@
         </div>
       </section>
       <footer class="modal-card-foot">
-        <button id="btnSaveBoardEdit" class="button is-accent">SAVE CHANGES</button>
-        <button class="button" data-close="modal-edit-board">CANCEL</button>
+        <div class="button-group-right" style="margin-left: 0;">
+          <button id="btnSaveBoardEdit" class="button is-accent">SAVE CHANGES</button>
+          <button class="button" data-close="modal-edit-board">CANCEL</button>
+        </div>
       </footer>
     </div>
   </div>
@@ -930,8 +1030,10 @@
           <span class="icon"><i class="bx bx-plus"></i></span>
           <span>Add Column</span>
         </button>
-        <button id="btnSaveColumns" class="button is-accent">Save Changes</button>
-        <button class="button" data-close="modal-columns">Cancel</button>
+        <div class="button-group-right">
+          <button id="btnSaveColumns" class="button is-accent">Save Changes</button>
+          <button class="button" data-close="modal-columns">Cancel</button>
+        </div>
       </footer>
     </div>
   </div>
@@ -1001,8 +1103,61 @@
         </div>
       </section>
       <footer class="modal-card-foot">
-        <button id="btnSaveTask" class="button is-accent">SAVE TASK</button>
-        <button class="button" data-close="modal-task">CANCEL</button>
+        <div class="button-group-right" style="margin-left: 0;">
+          <button id="btnSaveTask" class="button is-accent">SAVE TASK</button>
+          <button class="button" data-close="modal-task">CANCEL</button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Task Detail Modal -->
+  <div id="modal-task-detail" class="modal">
+    <div class="modal-background" data-close="modal-task-detail"></div>
+    <div class="modal-card" style="width: 800px; height: 85vh;">
+      <header class="modal-card-head">
+        <p class="modal-card-title" id="taskDetailTitle">TASK DETAILS</p>
+        <button class="delete" data-close="modal-task-detail" aria-label="close"></button>
+      </header>
+      <section class="modal-card-body" style="height: calc(100% - 160px); overflow-y: auto;">
+        <div class="task-detail-tabs">
+          <button class="task-detail-tab active" data-tab="details">Details</button>
+          <button class="task-detail-tab" data-tab="logs">Terminal Logs</button>
+        </div>
+        <div id="task-detail-content-details">
+          <div class="field">
+            <label class="label">TASK TITLE</label>
+            <p id="taskDetailTitleText" class="title is-5"></p>
+          </div>
+          <div class="field">
+            <label class="label">PROJECT</label>
+            <p id="taskDetailProject" class="subtitle is-6"></p>
+          </div>
+          <div class="field">
+            <label class="label">DESCRIPTION</label>
+            <p id="taskDetailDescription" class="text-secondary"></p>
+          </div>
+          <div class="field">
+            <label class="label">STATUS</label>
+            <p id="taskDetailStatus"></p>
+          </div>
+          <div class="field">
+            <label class="label">PROJECT PATH</label>
+            <p id="taskDetailPath" class="is-family-monaco is-size-7"></p>
+          </div>
+        </div>
+        <div id="task-detail-content-logs" style="display: none;">
+          <div id="taskDetailLogs" class="terminal-output"></div>
+        </div>
+      </section>
+      <footer class="modal-card-foot">
+        <button id="btnRefreshTaskLogs" class="button is-small">
+          <span class="icon"><i class="bx bx-refresh"></i></span>
+          <span>Refresh Logs</span>
+        </button>
+        <div class="button-group-right">
+          <button class="button" data-close="modal-task-detail">Close</button>
+        </div>
       </footer>
     </div>
   </div>
@@ -1068,12 +1223,14 @@
             <span>SAVE FILE</span>
           </span>
         </button>
-        <button class="button" data-close="modal-monaco">
-          <span class="button-icon-text">
-            <i class="bx bx-x"></i>
-            <span>CLOSE</span>
-          </span>
-        </button>
+        <div class="button-group-right">
+          <button class="button" data-close="modal-monaco">
+            <span class="button-icon-text">
+              <i class="bx bx-x"></i>
+              <span>CLOSE</span>
+            </span>
+          </button>
+        </div>
       </footer>
     </div>
   </div>

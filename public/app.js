@@ -36,6 +36,12 @@ const state = {
     fileTree: {},  // New: tree structure
     expandedFolders: new Set(),  // New: track expanded folders
     fileSearch: ''
+  },
+  taskDetail: {
+    taskId: null,
+    task: null,
+    activeTab: 'details',
+    updateInterval: null
   }
 };
 
@@ -67,6 +73,23 @@ function openModal(id) {
 function closeModal(id) {
   const modal = document.getElementById(id);
   if (modal) modal.classList.remove('is-active');
+
+  // Clean up task detail interval when closing task detail modal
+  if (id === 'modal-task-detail') {
+    if (state.taskDetail.updateInterval) {
+      clearInterval(state.taskDetail.updateInterval);
+      state.taskDetail.updateInterval = null;
+    }
+    state.taskDetail.taskId = null;
+    state.taskDetail.task = null;
+    state.taskDetail.activeTab = 'details';
+  }
+
+  // Clean up Monaco when closing Monaco modal to free memory
+  if (id === 'modal-monaco' && state.monaco.editor) {
+    state.monaco.editor.dispose();
+    state.monaco.editor = null;
+  }
 }
 
 // Board operations
@@ -359,7 +382,7 @@ function renderTaskCard(task) {
   const statusColor = task.status === 'done' ? 'text-success' : task.status === 'inprogress' ? 'text-warning' : 'text-info';
   return `
     <div class="task-card" data-task-id="${task.id}" draggable="true">
-      <div class="card-content">
+      <div class="card-content" onclick="handleTaskCardClick(event, '${task.id}')">
         <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem;">
           <p class="title is-6 ${statusColor} mb-1" style="margin-bottom: 0.25rem; flex: 1;">${task.title}</p>
           <p class="subtitle is-7 text-muted" style="margin-bottom: 0.25rem;">${task.projectName}</p>
@@ -370,27 +393,27 @@ function renderTaskCard(task) {
       <footer class="card-footer">
         <div class="task-actions-container">
           <div class="task-actions-main">
-            <button class="task-action-btn" onclick="handleTaskAction('${task.id}', 'start')" title="Start">
+            <button class="task-action-btn" onclick="event.stopPropagation(); handleTaskAction('${task.id}', 'start')" title="Start">
               <i class="bx bx-play"></i>
             </button>
-            <button class="task-action-btn" onclick="handleTaskAction('${task.id}', 'stop')" title="Stop">
+            <button class="task-action-btn" onclick="event.stopPropagation(); handleTaskAction('${task.id}', 'stop')" title="Stop">
               <i class="bx bx-stop"></i>
             </button>
-            <button class="task-action-btn" onclick="handleTaskAction('${task.id}', 'terminal')" title="Terminal">
+            <button class="task-action-btn" onclick="event.stopPropagation(); handleTaskAction('${task.id}', 'terminal')" title="Terminal">
               <i class="bx bx-terminal"></i>
             </button>
-            <button class="task-action-btn" onclick="handleTaskAction('${task.id}', 'vscode')" title="VS Code">
+            <button class="task-action-btn" onclick="event.stopPropagation(); handleTaskAction('${task.id}', 'vscode')" title="VS Code">
               <i class="bx bx-code-alt"></i>
             </button>
-            <button class="task-action-btn" onclick="handleTaskAction('${task.id}', 'edit')" title="Edit Code">
+            <button class="task-action-btn" onclick="event.stopPropagation(); handleTaskAction('${task.id}', 'edit')" title="Edit Code">
               <i class="bx bx-edit"></i>
             </button>
           </div>
           <div class="task-actions-secondary">
-            <button class="task-action-btn" onclick="handleTaskAction('${task.id}', 'editTask')" title="Edit Task">
+            <button class="task-action-btn" onclick="event.stopPropagation(); handleTaskAction('${task.id}', 'editTask')" title="Edit Task">
               <i class="bx bx-pencil"></i>
             </button>
-            <button class="task-action-btn task-action-btn-danger" onclick="handleTaskAction('${task.id}', 'delete')" title="Delete">
+            <button class="task-action-btn task-action-btn-danger" onclick="event.stopPropagation(); handleTaskAction('${task.id}', 'delete')" title="Delete">
               <i class="bx bx-trash"></i>
             </button>
           </div>
@@ -473,6 +496,16 @@ window.handleTaskAction = async function(taskId, action) {
     showToast(err.toString(), 'danger');
   }
 };
+
+// Handle task card click - opens task detail modal
+window.handleTaskCardClick = function(event, taskId) {
+  event.stopPropagation();
+  openTaskDetailModal(taskId);
+};
+
+window.switchTaskDetailTab = switchTaskDetailTab;
+window.refreshTaskLogs = refreshTaskLogs;
+window.openTaskDetailModal = openTaskDetailModal;
 
 // Project operations
 function renderProjectsModal() {
@@ -599,11 +632,7 @@ function renderColumnsList() {
           <span class="icon mr-2" style="cursor: grab; color: #666;">
             <i class="bx bx-drag-vertical"></i>
           </span>
-          <div class="field" style="flex: 1;">
-            <label class="label is-small">Column ID</label>
-            <input class="input is-small column-id-input" value="${col.id}" placeholder="todo" data-index="${index}">
-          </div>
-          <div class="field ml-2" style="flex: 1;">
+          <div class="field" style="flex: 2;">
             <label class="label is-small">Display Name</label>
             <input class="input is-small column-name-input" value="${col.name}" placeholder="To Do" data-index="${index}">
           </div>
@@ -626,18 +655,20 @@ function renderColumnsList() {
     </div>
   `).join('');
 
-  // Add event listeners to inputs for live preview
-  container.querySelectorAll('.column-id-input').forEach(input => {
-    input.addEventListener('input', (e) => {
-      const index = parseInt(e.target.dataset.index);
-      tempColumns[index].id = e.target.value;
-    });
-  });
+  // Helper function to generate ID from name
+  function generateId(name) {
+    return name.toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .substring(0, 50) || 'column';
+  }
 
   container.querySelectorAll('.column-name-input').forEach(input => {
     input.addEventListener('input', (e) => {
       const index = parseInt(e.target.dataset.index);
       tempColumns[index].name = e.target.value;
+      // Auto-generate ID from name
+      tempColumns[index].id = generateId(e.target.value);
       const tag = e.target.closest('.box').querySelector('.tag');
       if (tag) tag.textContent = e.target.value;
     });
@@ -819,6 +850,131 @@ function editTask(taskId) {
   document.getElementById('aiShellOnly').checked = aiConfig.shellOnly;
 
   openModal('modal-task');
+}
+
+// Task Detail Modal
+function openTaskDetailModal(taskId) {
+  const task = findTask(taskId);
+  if (!task) return;
+
+  const proj = findProjectByTask(taskId);
+  if (!proj) return;
+
+  state.taskDetail.taskId = taskId;
+  state.taskDetail.task = { ...task, projectName: proj.name, projectPath: proj.path };
+
+  // Update modal title
+  document.getElementById('taskDetailTitle').textContent = task.title;
+
+  // Populate task details
+  document.getElementById('taskDetailTitleText').textContent = task.title;
+  document.getElementById('taskDetailProject').textContent = proj.name;
+  document.getElementById('taskDetailDescription').textContent = task.description || 'No description provided.';
+
+  // Status badge
+  const statusColors = {
+    'todo': 'is-info',
+    'inprogress': 'is-warning',
+    'done': 'is-success'
+  };
+  const statusLabels = {
+    'todo': 'To Do',
+    'inprogress': 'In Progress',
+    'done': 'Done'
+  };
+  const statusBadge = document.getElementById('taskDetailStatus');
+  statusBadge.innerHTML = `<span class="tag ${statusColors[task.status] || 'is-info'}">${statusLabels[task.status] || task.status}</span>`;
+
+  document.getElementById('taskDetailPath').textContent = proj.path;
+
+  // Reset to details tab
+  switchTaskDetailTab('details');
+
+  // Clear logs
+  document.getElementById('taskDetailLogs').textContent = '';
+
+  // Start 1-minute polling for task updates
+  startTaskDetailPolling();
+
+  openModal('modal-task-detail');
+}
+
+function switchTaskDetailTab(tabName) {
+  state.taskDetail.activeTab = tabName;
+
+  // Update tab buttons
+  document.querySelectorAll('.task-detail-tab').forEach(tab => {
+    tab.classList.remove('active');
+    if (tab.dataset.tab === tabName) {
+      tab.classList.add('active');
+    }
+  });
+
+  // Show/hide content
+  document.getElementById('task-detail-content-details').style.display = tabName === 'details' ? 'block' : 'none';
+  document.getElementById('task-detail-content-logs').style.display = tabName === 'logs' ? 'block' : 'none';
+
+  // Load logs only when switching to logs tab
+  if (tabName === 'logs' && state.taskDetail.taskId) {
+    loadTaskLogs();
+  }
+}
+
+async function loadTaskLogs() {
+  if (!state.taskDetail.taskId) return;
+
+  try {
+    const result = await API.getTaskLogs(state.taskDetail.taskId);
+    const logsContainer = document.getElementById('taskDetailLogs');
+    logsContainer.textContent = result.logs || 'No logs available.';
+  } catch (err) {
+    console.error('Failed to load logs:', err);
+    document.getElementById('taskDetailLogs').textContent = 'Failed to load logs.';
+  }
+}
+
+async function refreshTaskLogs() {
+  await loadTaskLogs();
+  showToast('Logs refreshed!', 'success');
+}
+
+function startTaskDetailPolling() {
+  // Clear existing interval
+  if (state.taskDetail.updateInterval) {
+    clearInterval(state.taskDetail.updateInterval);
+  }
+
+  // Poll every 1 minute (60000ms) for task updates
+  state.taskDetail.updateInterval = setInterval(async () => {
+    if (state.taskDetail.taskId && state.taskDetail.activeTab === 'details') {
+      try {
+        // Reload the board to get updated task status
+        await selectBoard(state.currentBoard.id);
+
+        // Update the stored task
+        const updatedTask = findTask(state.taskDetail.taskId);
+        if (updatedTask) {
+          state.taskDetail.task = { ...state.taskDetail.task, ...updatedTask };
+
+          // Update status badge
+          const statusColors = {
+            'todo': 'is-info',
+            'inprogress': 'is-warning',
+            'done': 'is-success'
+          };
+          const statusLabels = {
+            'todo': 'To Do',
+            'inprogress': 'In Progress',
+            'done': 'Done'
+          };
+          const statusBadge = document.getElementById('taskDetailStatus');
+          statusBadge.innerHTML = `<span class="tag ${statusColors[updatedTask.status] || 'is-info'}">${statusLabels[updatedTask.status] || updatedTask.status}</span>`;
+        }
+      } catch (err) {
+        console.error('Polling error:', err);
+      }
+    }
+  }, 60000); // 1 minute
 }
 
 async function saveTask() {
@@ -1291,6 +1447,16 @@ function attachEventListeners() {
 
   // Monaco modal buttons
   document.getElementById('btnSaveMonaco')?.addEventListener('click', saveMonacoFile);
+
+  // Task detail modal buttons
+  document.getElementById('btnRefreshTaskLogs')?.addEventListener('click', refreshTaskLogs);
+
+  // Task detail modal tabs
+  document.querySelectorAll('.task-detail-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      switchTaskDetailTab(tab.dataset.tab);
+    });
+  });
 
   // Close modal buttons
   document.querySelectorAll('[data-close]').forEach(btn => {

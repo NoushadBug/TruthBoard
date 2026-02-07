@@ -102,6 +102,9 @@ const API = {
   getSessionStatus(taskId) {
     return this.request(`/api/sessions/${taskId}/status`);
   },
+  getTaskLogs(taskId) {
+    return this.request(`/api/sessions/${taskId}/logs`);
+  },
 
   // Terminal & Editor
   openTerminal(taskId, projectPath) {
