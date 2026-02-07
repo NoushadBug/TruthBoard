@@ -124,18 +124,34 @@ function isSessionRunning(taskId) {
 }
 
 // ============================================
-// Terminal Streaming via WebSocket
+// Terminal Streaming via WebSocket - Simplified
 // ============================================
 
-// Store active terminal connections (both tmux and pty)
-const terminalClients = new Map();
-// Store active pty processes
-const ptyProcesses = new Map();
+// Store active pty processes for each task
+const activePtyProcesses = new Map();
 
-// Create an interactive pty terminal
-function createInteractiveTerminal(taskId, projectPath) {
-  const shell = process.env.SHELL || '/bin/bash';
-  const ptyProcess = pty.spawn(shell, [], {
+// Get project path for a task
+function getProjectPathForTask(taskId) {
+  const boards = loadBoards();
+  for (const board of boards) {
+    for (const project of board.projects || []) {
+      const task = project.tasks?.find(t => t.id === taskId);
+      if (task) {
+        return task.projectPath || project.path || process.env.HOME;
+      }
+    }
+  }
+  return process.env.HOME;
+}
+
+// Create a pty that attaches to the tmux session
+function createTmuxPty(taskId) {
+  const sessionName = `truthboard-${taskId}`;
+  const projectPath = getProjectPathForTask(taskId);
+
+  // Create a pty that runs tmux attach to the existing session
+  // This allows interactive terminal access to the running AI session
+  const ptyProcess = pty.spawn('tmux', ['attach-session', '-t', sessionName], {
     name: 'xterm-256color',
     cols: 80,
     rows: 24,
@@ -143,254 +159,81 @@ function createInteractiveTerminal(taskId, projectPath) {
     env: process.env
   });
 
-  // Log file for this session
-  const logFile = path.join(LOGS_DIR, `${taskId}.log`);
-  const logStream = fs.createWriteStream(logFile, { flags: 'a' });
-
-  // Pipe pty output to log file
-  ptyProcess.onData((data) => {
-    logStream.write(data);
-  });
-
-  ptyProcesses.set(taskId, { pty: ptyProcess, logStream });
-
   return ptyProcess;
 }
 
 wss.on('connection', (ws, req) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const taskId = url.searchParams.get('taskId');
-  const mode = url.searchParams.get('mode') || 'tmux'; // 'tmux' or 'pty'
 
   if (!taskId) {
     ws.close();
     return;
   }
 
-  console.log(`Terminal client connected for task: ${taskId} (mode: ${mode})`);
+  console.log(`Terminal client connected for task: ${taskId}`);
 
   const sessionName = `truthboard-${taskId}`;
-  let tmuxCapture = null;
+
+  // Check if the tmux session is running
+  const sessionRunning = isSessionRunning(taskId);
+
+  if (!sessionRunning) {
+    // Send message that session is not running
+    ws.send(JSON.stringify({
+      type: 'error',
+      data: 'Session is not running. Start the session first to view the terminal.'
+    }));
+    ws.close();
+    return;
+  }
+
+  // Create a pty that attaches to the tmux session
   let ptyProcess = null;
-
-  // ============================================
-  // PTY Mode - Fully Interactive Terminal
-  // ============================================
-  if (mode === 'pty') {
-    // Get the project path for this task
-    let projectPath = process.env.HOME || '/tmp';
-
-    // Try to get project path from boards data
-    const boards = loadBoards();
-    for (const board of boards) {
-      for (const project of board.projects || []) {
-        const task = project.tasks?.find(t => t.id === taskId);
-        if (task) {
-          projectPath = task.projectPath || projectPath;
-          break;
-        }
-      }
-      if (projectPath !== process.env.HOME) break;
-    }
-
-    // Create or get existing pty process
-    if (!ptyProcesses.has(taskId)) {
-      try {
-        ptyProcess = createInteractiveTerminal(taskId, projectPath);
-      } catch (e) {
-        ws.send(JSON.stringify({ type: 'error', data: `Failed to create pty: ${e.message}` }));
-        ws.close();
-        return;
-      }
-    } else {
-      ptyProcess = ptyProcesses.get(taskId).pty;
-    }
-
-    // Send pty output to WebSocket client
-    ptyProcess.onData((data) => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'output', data: data }));
-      }
-    });
-
-    ptyProcess.onExit(({ exitCode, signal }) => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({
-          type: 'exit',
-          data: `Process exited with code ${exitCode}${signal ? ` (signal: ${signal})` : ''}`
-        }));
-      }
-      ptyProcesses.delete(taskId);
-      terminalClients.delete(taskId);
-    });
-
-    // Store client
-    terminalClients.set(taskId, { ws, mode: 'pty', sessionName: null });
-
-    // Handle incoming messages from client
-    ws.on('message', (message) => {
-      try {
-        const data = JSON.parse(message);
-
-        if (data.type === 'input') {
-          // Send input directly to pty
-          if (ptyProcess) {
-            ptyProcess.write(data.input);
-          }
-        } else if (data.type === 'resize') {
-          // Handle terminal resize
-          if (ptyProcess && data.cols && data.rows) {
-            ptyProcess.resize(data.cols, data.rows);
-          }
-        }
-      } catch (e) {
-        console.error('Error handling WebSocket message:', e);
-      }
-    });
-
-    ws.on('close', () => {
-      // Don't kill the pty - it may be reconnected
-      // Just remove the client reference
-      terminalClients.delete(taskId);
-      console.log(`Terminal client disconnected for task: ${taskId}`);
-    });
-
-    ws.on('error', (error) => {
-      console.error('WebSocket error:', error);
-    });
-
-    return; // Exit early for pty mode
+  try {
+    ptyProcess = createTmuxPty(taskId);
+    activePtyProcesses.set(taskId, ptyProcess);
+  } catch (e) {
+    ws.send(JSON.stringify({
+      type: 'error',
+      data: `Failed to attach to session: ${e.message}`
+    }));
+    ws.close();
+    return;
   }
 
-  // ============================================
-  // TMUX Mode - Proper streaming terminal
-  // ============================================
+  // Send pty output to WebSocket client
+  ptyProcess.onData((data) => {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'output', data: data }));
+    }
+  });
 
-  // Track last sent content to avoid duplicates
-  let lastContent = '';
-  let lastHash = '';
+  ptyProcess.onExit(({ exitCode, signal }) => {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({
+        type: 'exit',
+        data: `Detached from session (exit code: ${exitCode}${signal ? `, signal: ${signal}` : ''})`
+      }));
+    }
+    activePtyProcesses.delete(taskId);
+  });
 
-  // Function to capture tmux output with proper diffing
-  const startCapture = () => {
-    const captureInterval = setInterval(() => {
-      try {
-        // Get current pane content
-        const output = execSync(`tmux capture-pane -t "${sessionName}" -p -S -10000`, {
-          encoding: 'utf-8',
-          stdio: ['ignore', 'pipe', 'ignore']
-        });
-
-        // Calculate hash to detect changes
-        const currentHash = require('crypto')
-          .createHash('md5')
-          .update(output)
-          .digest('hex');
-
-        // Only send if content changed
-        if (currentHash !== lastHash) {
-          // Find new content (what wasn't in last content)
-          let newContent = output;
-          if (lastContent) {
-            // Find the common prefix length
-            let commonPrefix = 0;
-            const maxCompare = Math.min(lastContent.length, output.length);
-            while (commonPrefix < maxCompare && lastContent[commonPrefix] === output[commonPrefix]) {
-              commonPrefix++;
-            }
-
-            // Send only the new content (from the end)
-            newContent = output.substring(commonPrefix);
-
-            // If new content is very short but content changed significantly,
-            // the screen might have been cleared - send full content
-            if (newContent.length < 10 && output.length > 100 && commonPrefix < 100) {
-              newContent = '\r\n' + output; // Clear and redraw
-            }
-          } else {
-            // First time - send full content with clear
-            newContent = '\r\n' + output;
-          }
-
-          if (newContent && newContent.length > 0) {
-            if (ws.readyState === WebSocket.OPEN) {
-              ws.send(JSON.stringify({ type: 'output', data: newContent }));
-            }
-          }
-
-          lastContent = output;
-          lastHash = currentHash;
-        }
-      } catch (e) {
-        // Session might not be running
-      }
-    }, 100); // Poll every 100ms for more responsive updates
-
-    return captureInterval;
-  };
-
-  // Check if session is running and start capture
-  if (isSessionRunning(taskId)) {
-    tmuxCapture = startCapture();
-  }
-
-  // Store client
-  terminalClients.set(taskId, { ws, tmuxCapture, sessionName, mode: 'tmux' });
-
+  // Handle incoming messages from client
   ws.on('message', (message) => {
     try {
-      const data = JSON.parse(message);
-      if (data.type === 'input' && isSessionRunning(taskId)) {
-        // Send input to tmux session
-        // Handle special keys and escape sequences
-        const input = data.input;
+      const msg = JSON.parse(message);
 
-        // Convert common escape sequences to tmux format
-        let tmuxInput = input;
-
-        // Handle carriage return/enter (\r, \n)
-        if (tmuxInput === '\r' || tmuxInput === '\n') {
-          execSync(`tmux send-keys -t "${sessionName}" Enter`, { stdio: 'ignore' });
-          return;
+      if (msg.type === 'input') {
+        // Send input directly to pty
+        if (ptyProcess) {
+          ptyProcess.write(msg.input);
         }
-
-        // Handle Ctrl+C
-        if (tmuxInput === '\x03') {
-          execSync(`tmux send-keys -t "${sessionName}" C-c`, { stdio: 'ignore' });
-          return;
+      } else if (msg.type === 'resize') {
+        // Handle terminal resize
+        if (ptyProcess && msg.cols && msg.rows) {
+          ptyProcess.resize(msg.cols, msg.rows);
         }
-
-        // Handle Ctrl+D
-        if (tmuxInput === '\x04') {
-          execSync(`tmux send-keys -t "${sessionName}" C-d`, { stdio: 'ignore' });
-          return;
-        }
-
-        // Handle tab
-        if (tmuxInput === '\t') {
-          execSync(`tmux send-keys -t "${sessionName}" Tab`, { stdio: 'ignore' });
-          return;
-        }
-
-        // Handle backspace (\x08 or \x7f)
-        if (tmuxInput === '\x08' || tmuxInput === '\x7f') {
-          execSync(`tmux send-keys -t "${sessionName}" BSpace`, { stdio: 'ignore' });
-          return;
-        }
-
-        // Handle escape
-        if (tmuxInput === '\x1b') {
-          execSync(`tmux send-keys -t "${sessionName}" Escape`, { stdio: 'ignore' });
-          return;
-        }
-
-        // For regular input, escape properly and send without Enter
-        const escapedInput = tmuxInput
-          .replace(/\\/g, '\\\\')
-          .replace(/"/g, '\\"')
-          .replace(/\$/g, '\\$');
-
-        // Send each keypress individually for proper handling
-        execSync(`tmux send-keys -t "${sessionName}" "${escapedInput}"`, { stdio: 'ignore' });
       }
     } catch (e) {
       console.error('Error handling WebSocket message:', e);
@@ -398,15 +241,29 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
-    if (tmuxCapture) {
-      clearInterval(tmuxCapture);
+    // Kill the pty process (this detaches from tmux, doesn't kill the tmux session)
+    if (ptyProcess) {
+      try {
+        ptyProcess.kill();
+      } catch (e) {
+        // Ignore errors
+      }
+      activePtyProcesses.delete(taskId);
     }
-    terminalClients.delete(taskId);
     console.log(`Terminal client disconnected for task: ${taskId}`);
   });
 
   ws.on('error', (error) => {
     console.error('WebSocket error:', error);
+    // Clean up pty on error
+    if (ptyProcess) {
+      try {
+        ptyProcess.kill();
+      } catch (e) {
+        // Ignore errors
+      }
+      activePtyProcesses.delete(taskId);
+    }
   });
 });
 
@@ -863,7 +720,6 @@ function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', t
 function stopSession(taskId) {
   const sessionName = `truthboard-${taskId}`;
   let killedTmux = false;
-  let killedPty = false;
 
   try {
     execSync(`tmux kill-session -t "${sessionName}" 2>/dev/null`, { stdio: 'ignore' });
@@ -873,16 +729,13 @@ function stopSession(taskId) {
   }
 
   // Also kill any pty process for this task
-  if (ptyProcesses.has(taskId)) {
-    const ptyData = ptyProcesses.get(taskId);
+  if (activePtyProcesses.has(taskId)) {
     try {
-      ptyData.pty.kill();
-      ptyData.logStream.close();
-      killedPty = true;
+      activePtyProcesses.get(taskId).kill();
     } catch (e) {
       // Ignore errors
     }
-    ptyProcesses.delete(taskId);
+    activePtyProcesses.delete(taskId);
   }
 
   // Clear session info from task
@@ -899,7 +752,7 @@ function stopSession(taskId) {
   });
   saveBoards(boards);
 
-  return { success: true, killedTmux, killedPty };
+  return { success: true, killedTmux };
 }
 
 app.post('/api/sessions/start', (req, res) => {

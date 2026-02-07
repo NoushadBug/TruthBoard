@@ -116,6 +116,12 @@ function closeModal(id) {
       state.xterm.terminal.dispose();
       state.xterm.terminal = null;
     }
+
+    // Clear the terminal container HTML
+    const container = document.getElementById('terminal-container');
+    if (container) {
+      container.innerHTML = '';
+    }
   }
 
   // Clean up Monaco when closing Monaco modal to free memory
@@ -995,6 +1001,18 @@ async function loadTaskLogs() {
 }
 
 async function refreshTaskLogs() {
+  // First check if session is running
+  try {
+    const status = await API.getSessionStatus(state.taskDetail.taskId);
+    if (!status.running) {
+      showTerminalNotRunningMessage();
+      showToast('Session is not running. Start the session first.', 'warning');
+      return;
+    }
+  } catch (err) {
+    debugError('Failed to check session status:', err);
+  }
+
   // In interactive mode, just ensure terminal is connected
   if (state.xterm.terminal && state.xterm.isConnected) {
     // Terminal is already connected and streaming
@@ -1004,8 +1022,8 @@ async function refreshTaskLogs() {
     await connectInteractiveTerminal();
     showToast('Terminal reconnected!', 'success');
   } else {
-    // Fallback to old log loading if terminal not available
-    await loadTaskLogs();
+    // Load terminal fresh
+    await loadXTermAndLogs();
   }
 }
 
@@ -1132,10 +1150,21 @@ function initXTerm() {
   }
 
   // Terminal ready - will be cleared when connecting
-  state.xterm.terminal.write('\r\n\x1b[1;36mTruthBoard Terminal\x1b[0m - Opening connection...\r\n');
 }
 
 async function loadXTermAndLogs() {
+  // First check if session is running
+  try {
+    const status = await API.getSessionStatus(state.taskDetail.taskId);
+    if (!status.running) {
+      // Show message that session is not running
+      showTerminalNotRunningMessage();
+      return;
+    }
+  } catch (err) {
+    debugError('Failed to check session status:', err);
+  }
+
   // Load xterm.js if not loaded
   if (!state.xterm.loaded) {
     try {
@@ -1160,7 +1189,28 @@ async function loadXTermAndLogs() {
   }
 }
 
-// Connect to interactive terminal via WebSocket (tmux mode)
+// Show message when terminal session is not running
+function showTerminalNotRunningMessage() {
+  const container = document.getElementById('terminal-container');
+  if (!container) return;
+
+  // Clear any existing terminal
+  if (state.xterm.terminal) {
+    state.xterm.terminal.dispose();
+    state.xterm.terminal = null;
+  }
+
+  // Show a message instead
+  container.innerHTML = `
+    <div style="height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #888; padding: 2rem;">
+      <i class="bx bx-terminal" style="font-size: 3rem; margin-bottom: 1rem;"></i>
+      <p style="font-size: 1.1rem; font-weight: 600; margin-bottom: 0.5rem;">SESSION NOT RUNNING</p>
+      <p style="font-size: 0.9rem;">Start the session to view the terminal logs</p>
+    </div>
+  `;
+}
+
+// Connect to interactive terminal via WebSocket
 async function connectInteractiveTerminal() {
   if (!state.xterm.terminal || !state.taskDetail.taskId) return;
 
@@ -1180,13 +1230,10 @@ async function connectInteractiveTerminal() {
   state.xterm.terminal.reset();
 
   try {
-    // Get task info first to check session mode
-    const taskInfo = await API.getTaskInfo(taskId);
-
-    // Use tmux mode to connect to existing tmux session
+    // Connect to WebSocket terminal
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.host;
-    const wsUrl = `${protocol}//${host}/terminal?taskId=${taskId}&mode=tmux`;
+    const wsUrl = `${protocol}//${host}/terminal?taskId=${taskId}`;
 
     state.xterm.ws = new WebSocket(wsUrl);
 
@@ -1261,19 +1308,6 @@ async function connectInteractiveTerminal() {
     debugError('Failed to connect terminal:', err);
     state.xterm.terminal.write('\r\n\x1b[1;31mFailed to connect to terminal\x1b[0m\r\n');
     showToast('Failed to connect to terminal', 'danger');
-  }
-}
-
-async function loadTaskLogsToTerminal() {
-  // Not used in interactive mode - kept for backward compatibility
-  // Terminal output is streamed via WebSocket
-}
-
-async function sendTerminalCommand() {
-  // Not needed - users type directly into the terminal
-  // Kept for backward compatibility
-  if (state.xterm.terminal && state.xterm.isConnected) {
-    state.xterm.terminal.focus();
   }
 }
 
