@@ -12,7 +12,7 @@
             "id": "task-1770461039956",
             "title": "give a clasp push",
             "description": "Give a clasp push properly",
-            "status": "inprogress",
+            "status": "todo",
             "projectId": "proj-1770398043251",
             "projectName": "marklarson",
             "projectPath": "/mnt/projects/appsscript/marklarson",
@@ -26,6 +26,30 @@
           }
         ],
         "createdAt": "2026-02-06T17:14:03.251Z"
+      },
+      {
+        "id": "proj-1770480082157",
+        "name": "ottomaatti",
+        "path": "/mnt/projects/appsscript/ottomaatti",
+        "tasks": [
+          {
+            "id": "task-1770480111341",
+            "title": "test the current working feature",
+            "description": "you need to do ........",
+            "status": "todo",
+            "projectId": "proj-1770480082157",
+            "projectName": "ottomaatti",
+            "projectPath": "/mnt/projects/appsscript/ottomaatti",
+            "sessionRunning": false,
+            "aiAgent": {
+              "autoStart": true,
+              "executor": "CLAUDE_CODE",
+              "shellOnly": false
+            },
+            "createdAt": "2026-02-07T16:01:51.341Z"
+          }
+        ],
+        "createdAt": "2026-02-07T16:01:22.157Z"
       }
     ],
     "createdAt": "2026-02-06T16:46:27.230Z",
