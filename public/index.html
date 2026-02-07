@@ -630,10 +630,20 @@
       background: #1e1e1e;
       border-radius: 6px;
       overflow: hidden;
+      min-height: 300px;
     }
 
     .xterm {
       padding: 8px;
+      height: 100%;
+    }
+
+    .xterm .xterm-viewport {
+      overflow-y: auto;
+    }
+
+    .xterm .xterm-screen {
+      padding: 0;
     }
 
     .tags.has-addons {
@@ -1174,26 +1184,18 @@
         <div id="task-detail-content-logs" style="display: none;">
           <div id="terminal-container"></div>
           <div class="field mt-4" style="margin-top: 1rem !important;">
-            <label class="label is-small">Send Command to Terminal</label>
-            <div class="field has-addons">
-              <div class="control">
-                <button id="btnInterruptTerminal" class="button is-small is-danger" title="Send Ctrl+C (Interrupt)">
-                  <span class="icon"><i class="bx bx-pause"></i></span>
-                </button>
-              </div>
-              <div class="control">
-                <button id="btnPasteTerminal" class="button is-small" title="Paste from Clipboard">
-                  <span class="icon"><i class="bx bx-clipboard"></i></span>
-                </button>
-              </div>
-              <div class="control is-expanded">
-                <input id="terminalInput" class="input is-small" type="text" placeholder="Enter command... (Ctrl+V to paste)" autocomplete="off" style="height: 37px;">
-              </div>
-              <div class="control">
-                <button id="btnSendTerminal" class="button is-small is-accent">Send</button>
-              </div>
+            <label class="label is-small">Interactive Terminal Controls</label>
+            <div class="buttons">
+              <button id="btnInterruptTerminal" class="button is-small is-danger" title="Send Ctrl+C (Interrupt)">
+                <span class="icon"><i class="bx bx-pause"></i></span>
+                <span>Interrupt (Ctrl+C)</span>
+              </button>
+              <button id="btnPasteTerminal" class="button is-small" title="Paste from Clipboard">
+                <span class="icon"><i class="bx bx-clipboard"></i></span>
+                <span>Paste</span>
+              </button>
             </div>
-            <p class="help is-size-7">Press Ctrl+V to paste text, or paste images to upload them</p>
+            <p class="help is-size-7">Type directly into the terminal. Use Ctrl+Shift+V to paste from clipboard, or click the Paste button.</p>
           </div>
         </div>
       </section>

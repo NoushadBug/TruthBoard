@@ -105,6 +105,9 @@ const API = {
   getTaskLogs(taskId) {
     return this.request(`/api/sessions/${taskId}/logs`);
   },
+  getTaskInfo(taskId) {
+    return this.request(`/api/tasks/${taskId}/info`);
+  },
   sendCommandToSession(taskId, command) {
     return this.request(`/api/sessions/${taskId}/send`, {
       method: 'POST',

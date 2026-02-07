@@ -57,7 +57,10 @@ const state = {
   xterm: {
     loaded: false,
     loading: false,
-    terminal: null
+    terminal: null,
+    ws: null,
+    taskId: null,
+    isConnected: false
   }
 };
 
@@ -99,6 +102,14 @@ function closeModal(id) {
     state.taskDetail.taskId = null;
     state.taskDetail.task = null;
     state.taskDetail.activeTab = 'details';
+
+    // Close WebSocket connection
+    if (state.xterm.ws) {
+      state.xterm.ws.close();
+      state.xterm.ws = null;
+    }
+    state.xterm.isConnected = false;
+    state.xterm.taskId = null;
 
     // Dispose xterm terminal to free memory
     if (state.xterm.terminal) {
@@ -968,73 +979,161 @@ async function loadTaskLogs() {
   try {
     const result = await API.getTaskLogs(state.taskDetail.taskId);
     const logsContainer = document.getElementById('taskDetailLogs');
-    logsContainer.textContent = result.logs || 'No logs available.';
+
+    // Only update if the old text-based logs container exists
+    if (logsContainer) {
+      logsContainer.textContent = result.logs || 'No logs available.';
+    }
+    // If using xterm.js interactive terminal, logs are streamed via WebSocket
   } catch (err) {
     debugError('Failed to load logs:', err);
-    document.getElementById('taskDetailLogs').textContent = 'Failed to load logs.';
+    const logsContainer = document.getElementById('taskDetailLogs');
+    if (logsContainer) {
+      logsContainer.textContent = 'Failed to load logs.';
+    }
   }
 }
 
 async function refreshTaskLogs() {
-  await loadTaskLogs();
-  showToast('Logs refreshed!', 'success');
+  // In interactive mode, just ensure terminal is connected
+  if (state.xterm.terminal && state.xterm.isConnected) {
+    // Terminal is already connected and streaming
+    showToast('Terminal is live and streaming!', 'success');
+  } else if (state.xterm.terminal && !state.xterm.isConnected) {
+    // Reconnect if disconnected
+    await connectInteractiveTerminal();
+    showToast('Terminal reconnected!', 'success');
+  } else {
+    // Fallback to old log loading if terminal not available
+    await loadTaskLogs();
+  }
 }
 
-// Load xterm.js on-demand
+// Load xterm.js on-demand as ES module
 async function loadXTerm() {
   if (state.xterm.loaded || state.xterm.loading) return;
 
   state.xterm.loading = true;
 
-  return new Promise((resolve, reject) => {
+  try {
     // Load xterm.js CSS
     const cssLink = document.createElement('link');
     cssLink.rel = 'stylesheet';
     cssLink.href = 'https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css';
     document.head.appendChild(cssLink);
 
-    // Load xterm.js
-    const script = document.createElement('script');
-    script.src = 'https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.js';
-    script.onload = () => {
-      state.xterm.loaded = true;
-      state.xterm.loading = false;
-      initXTerm();
-      resolve();
-    };
-    script.onerror = () => {
-      state.xterm.loading = false;
-      reject(new Error('Failed to load xterm.js'));
-    };
-    document.head.appendChild(script);
-  });
+    // Create a module script to load xterm.js as ES module
+    const moduleScript = document.createElement('script');
+    moduleScript.type = 'module';
+
+    moduleScript.textContent = `
+      import { Terminal } from 'https://esm.sh/xterm@5.3.0';
+      import { FitAddon } from 'https://esm.sh/xterm-addon-fit@0.8.0?deps=xterm@5.3.0';
+
+      // Expose to global scope for our app
+      window.Terminal = Terminal;
+      window.FitAddon = { FitAddon };
+
+      // Dispatch custom event when loaded
+      window.dispatchEvent(new CustomEvent('xterm-loaded'));
+    `;
+
+    document.head.appendChild(moduleScript);
+
+    // Wait for the custom event
+    await new Promise((resolve, reject) => {
+      const handler = () => {
+        window.removeEventListener('xterm-loaded', handler);
+        resolve();
+      };
+      window.addEventListener('xterm-loaded', handler);
+
+      // Timeout after 10 seconds
+      setTimeout(() => {
+        window.removeEventListener('xterm-loaded', handler);
+        reject(new Error('Timeout loading xterm.js'));
+      }, 10000);
+    });
+
+    state.xterm.loaded = true;
+    state.xterm.loading = false;
+    initXTerm();
+  } catch (err) {
+    state.xterm.loading = false;
+    throw new Error(`Failed to load xterm.js: ${err.message}`);
+  }
 }
 
 function initXTerm() {
   const container = document.getElementById('terminal-container');
   if (!container || state.xterm.terminal) return;
 
+  // Get Terminal from global scope (loaded by ES module)
+  const Terminal = window.Terminal;
+  const FitAddon = window.FitAddon?.FitAddon;
+
+  if (!Terminal) {
+    console.error('Terminal not loaded');
+    return;
+  }
+
   // Create terminal instance
   state.xterm.terminal = new Terminal({
     cursorBlink: true,
     fontSize: 14,
-    fontFamily: 'Cascadia Code, monospace',
+    fontFamily: 'Cascadia Code, monospace, "Courier New"',
     theme: {
       background: '#1e1e1e',
       foreground: '#d4d4d4',
       cursor: '#d4d4d4',
-      selection: '#264f78'
+      selection: '#264f78',
+      black: '#000000',
+      red: '#cd3131',
+      green: '#0dbc79',
+      yellow: '#e5e510',
+      blue: '#2472c8',
+      magenta: '#bc3fbc',
+      cyan: '#11a8cd',
+      white: '#e5e5e5',
+      brightBlack: '#666666',
+      brightRed: '#f14c4c',
+      brightGreen: '#23d18b',
+      brightYellow: '#f5f543',
+      brightBlue: '#3b8eea',
+      brightMagenta: '#d670d6',
+      brightCyan: '#29b8db',
+      brightWhite: '#ffffff'
     },
     rows: 24,
-    cols: 80
+    cols: 80,
+    allowProposedApi: true
   });
 
   // Attach to container
   state.xterm.terminal.open(container);
 
+  // Load fit addon if available
+  try {
+    if (FitAddon) {
+      const fitAddon = new FitAddon();
+      state.xterm.terminal.loadAddon(fitAddon);
+      fitAddon.fit();
+      // Store reference for later use
+      state.xterm.fitAddon = fitAddon;
+      // Fit on window resize
+      window.addEventListener('resize', () => {
+        if (state.xterm.fitAddon) {
+          state.xterm.fitAddon.fit();
+        }
+      });
+    }
+  } catch (e) {
+    debugLog('Fit addon not available');
+  }
+
   // Welcome message
-  state.xterm.terminal.write('\r\n\x1b[1;36mTruthBoard Terminal\x1b[0m\r\n');
-  state.xterm.terminal.write('Type a command and press Enter to send.\r\n\n');
+  state.xterm.terminal.write('\r\n\x1b[1;36mTruthBoard Interactive Terminal\x1b[0m\r\n');
+  state.xterm.terminal.write('Connecting...\r\n\n');
 }
 
 async function loadXTermAndLogs() {
@@ -1054,108 +1153,151 @@ async function loadXTermAndLogs() {
     initXTerm();
   }
 
-  // Clear terminal and load logs
+  // Clear terminal and connect to interactive WebSocket
   if (state.xterm.terminal) {
     state.xterm.terminal.clear();
-    await loadTaskLogsToTerminal();
+    state.xterm.terminal.reset();
+    await connectInteractiveTerminal();
+  }
+}
+
+// Connect to interactive terminal via WebSocket (pty mode)
+async function connectInteractiveTerminal() {
+  if (!state.xterm.terminal || !state.taskDetail.taskId) return;
+
+  const taskId = state.taskDetail.taskId;
+
+  // Close existing connection if any
+  if (state.xterm.ws) {
+    state.xterm.ws.close();
+    state.xterm.ws = null;
+  }
+
+  state.xterm.taskId = taskId;
+  state.xterm.isConnected = false;
+
+  try {
+    // Get task info first
+    const taskInfo = await API.getTaskInfo(taskId);
+
+    // Connect to WebSocket in pty mode
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const host = window.location.host;
+    const wsUrl = `${protocol}//${host}/terminal?taskId=${taskId}&mode=pty`;
+
+    state.xterm.ws = new WebSocket(wsUrl);
+
+    state.xterm.ws.onopen = () => {
+      debugLog('Terminal WebSocket connected');
+      state.xterm.isConnected = true;
+
+      // Clear welcome message
+      state.xterm.terminal.clear();
+
+      // Fit terminal to container first
+      if (state.xterm.fitAddon) {
+        state.xterm.fitAddon.fit();
+      }
+
+      // Send initial resize
+      const dims = { cols: state.xterm.terminal.cols, rows: state.xterm.terminal.rows };
+      state.xterm.ws.send(JSON.stringify({ type: 'resize', cols: dims.cols, rows: dims.rows }));
+    };
+
+    state.xterm.ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+
+        if (msg.type === 'output') {
+          // Write data to terminal
+          state.xterm.terminal.write(msg.data);
+        } else if (msg.type === 'exit') {
+          state.xterm.terminal.write('\r\n\x1b[1;33m' + msg.data + '\x1b[0m\r\n');
+          state.xterm.isConnected = false;
+        } else if (msg.type === 'error') {
+          state.xterm.terminal.write('\r\n\x1b[1;31mError: ' + msg.data + '\x1b[0m\r\n');
+        }
+      } catch (e) {
+        debugError('Failed to parse WebSocket message:', e);
+      }
+    };
+
+    state.xterm.ws.onclose = () => {
+      debugLog('Terminal WebSocket disconnected');
+      state.xterm.isConnected = false;
+      state.xterm.ws = null;
+    };
+
+    state.xterm.ws.onerror = (error) => {
+      debugError('WebSocket error:', error);
+      state.xterm.terminal.write('\r\n\x1b[1;31mConnection error\x1b[0m\r\n');
+    };
+
+    // Handle terminal input - send to WebSocket
+    state.xterm.terminal.onData((data) => {
+      if (state.xterm.ws && state.xterm.ws.readyState === WebSocket.OPEN) {
+        state.xterm.ws.send(JSON.stringify({ type: 'input', input: data }));
+      }
+    });
+
+    // Handle terminal resize
+    state.xterm.terminal.onResize((dims) => {
+      if (state.xterm.ws && state.xterm.ws.readyState === WebSocket.OPEN) {
+        state.xterm.ws.send(JSON.stringify({
+          type: 'resize',
+          cols: dims.cols,
+          rows: dims.rows
+        }));
+      }
+    });
+
+    // Enable paste support via terminal API
+    state.xterm.terminal.paste = (text) => {
+      if (state.xterm.ws && state.xterm.ws.readyState === WebSocket.OPEN) {
+        // Send each character individually for better compatibility
+        for (const char of text) {
+          state.xterm.ws.send(JSON.stringify({ type: 'input', input: char }));
+        }
+      }
+    };
+
+  } catch (err) {
+    debugError('Failed to connect terminal:', err);
+    state.xterm.terminal.write('\r\n\x1b[1;31mFailed to connect to terminal\x1b[0m\r\n');
+    showToast('Failed to connect to terminal', 'danger');
   }
 }
 
 async function loadTaskLogsToTerminal() {
-  if (!state.xterm.terminal || !state.taskDetail.taskId) return;
-
-  try {
-    const result = await API.getTaskLogs(state.taskDetail.taskId);
-    const logs = result.logs || '';
-
-    if (logs) {
-      state.xterm.terminal.write(logs);
-    } else {
-      state.xterm.terminal.write('\r\n\x1b[90mNo logs available...\x1b[0m\r\n');
-    }
-  } catch (err) {
-    debugError('Failed to load logs:', err);
-    state.xterm.terminal.write('\r\n\x1b[91mFailed to load logs.\x1b[0m\r\n');
-  }
+  // Not used in interactive mode - kept for backward compatibility
+  // Terminal output is streamed via WebSocket
 }
 
 async function sendTerminalCommand() {
-  const input = document.getElementById('terminalInput');
-  const command = input?.value?.trim();
-
-  if (!command) {
-    showToast('Enter a command', 'warning');
-    return;
-  }
-
-  if (!state.taskDetail.taskId) {
-    showToast('No task selected', 'warning');
-    return;
-  }
-
-  try {
-    // Write command to terminal (no leading newline - appears at cursor)
-    if (state.xterm.terminal) {
-      state.xterm.terminal.write('\r\x1b[K'); // Clear current line
-      state.xterm.terminal.write('\x1b[1;36m$\x1b[0m ' + command + '\r\n');
-    }
-
-    await API.sendCommandToSession(state.taskDetail.taskId, command);
-    if (input) input.value = '';
-    showToast('Command sent!', 'success');
-
-    // Refresh logs after a short delay to see the command output
-    setTimeout(async () => {
-      if (state.xterm.terminal) {
-        const result = await API.getTaskLogs(state.taskDetail.taskId);
-        const logs = result.logs || '';
-        // Only write new content (simplified - just append everything)
-        state.xterm.terminal.write(logs);
-      }
-    }, 500);
-  } catch (err) {
-    showToast(err.toString(), 'danger');
-    if (state.xterm.terminal) {
-      state.xterm.terminal.write('\r\n\x1b[91mError: ' + err.toString() + '\x1b[0m\r\n');
-    }
+  // Not needed - users type directly into the terminal
+  // Kept for backward compatibility
+  if (state.xterm.terminal && state.xterm.isConnected) {
+    state.xterm.terminal.focus();
   }
 }
 
 async function interruptTerminal() {
-  if (!state.taskDetail.taskId) {
-    showToast('No task selected', 'warning');
+  if (!state.xterm.terminal || !state.xterm.isConnected) {
+    showToast('Terminal not connected', 'warning');
     return;
   }
 
-  try {
-    // Write Ctrl+C indication to terminal
-    if (state.xterm.terminal) {
-      state.xterm.terminal.write('^C\r\n');
-    }
-
-    await API.interruptSession(state.taskDetail.taskId);
+  // Send Ctrl+C via WebSocket
+  if (state.xterm.ws && state.xterm.ws.readyState === WebSocket.OPEN) {
+    state.xterm.ws.send(JSON.stringify({ type: 'input', input: '\x03' })); // Ctrl+C
     showToast('Interrupt sent (Ctrl+C)', 'success');
-
-    // Refresh logs after a short delay
-    setTimeout(async () => {
-      if (state.xterm.terminal) {
-        const result = await API.getTaskLogs(state.taskDetail.taskId);
-        const logs = result.logs || '';
-        state.xterm.terminal.write(logs);
-      }
-    }, 300);
-  } catch (err) {
-    showToast(err.toString(), 'danger');
-    if (state.xterm.terminal) {
-      state.xterm.terminal.write('\r\n\x1b[91mError: ' + err.toString() + '\x1b[0m\r\n');
-    }
   }
 }
 
 // Paste from clipboard to terminal
 async function pasteToTerminal() {
-  if (!state.taskDetail.taskId) {
-    showToast('No task selected', 'warning');
+  if (!state.xterm.terminal) {
+    showToast('Terminal not ready', 'warning');
     return;
   }
 
@@ -1168,64 +1310,20 @@ async function pasteToTerminal() {
       return;
     }
 
-    // Send to terminal
-    await API.pasteToSession(state.taskDetail.taskId, text, 'text');
-
-    // Show in xterm
-    if (state.xterm.terminal) {
-      state.xterm.terminal.write(text);
+    // Use the terminal's paste method
+    if (typeof state.xterm.terminal.paste === 'function') {
+      state.xterm.terminal.paste(text);
+    } else {
+      // Fallback: send via WebSocket
+      if (state.xterm.ws && state.xterm.ws.readyState === WebSocket.OPEN) {
+        state.xterm.ws.send(JSON.stringify({ type: 'input', input: text }));
+      }
     }
 
     showToast('Pasted to terminal', 'success');
-
-    // Refresh logs
-    setTimeout(async () => {
-      if (state.xterm.terminal) {
-        const result = await API.getTaskLogs(state.taskDetail.taskId);
-        const logs = result.logs || '';
-        state.xterm.terminal.write(logs);
-      }
-    }, 300);
   } catch (err) {
-    // If clipboard API fails, try traditional method
     debugError('Clipboard API failed:', err);
-    showToast('Could not access clipboard. Use Ctrl+V in the input field.', 'warning');
-  }
-}
-
-// Handle paste events on the input field (for images and rich content)
-async function handlePaste(event) {
-  if (!state.taskDetail.taskId) return;
-
-  const items = event.clipboardData?.items;
-  if (!items) return;
-
-  // Check for images
-  for (const item of items) {
-    if (item.type.indexOf('image') !== -1) {
-      event.preventDefault();
-      const file = item.getAsFile();
-      if (file) {
-        showToast(`Image pasted: ${file.name} (${file.type})`, 'info');
-        // TODO: Implement image upload and insert path
-        // For now, just notify the user
-        debugLog('Image paste detected:', file.name, file.type);
-      }
-      return;
-    }
-  }
-
-  // Handle text paste - let it flow naturally but also send to terminal
-  const text = event.clipboardData?.getData('text');
-  if (text && state.xterm.terminal) {
-    // Small delay to let the input field update first
-    setTimeout(() => {
-      if (state.xterm.terminal && state.taskDetail.taskId) {
-        API.pasteToSession(state.taskDetail.taskId, text, 'text').catch(err => {
-          debugError('Failed to paste text:', err);
-        });
-      }
-    }, 100);
+    showToast('Could not access clipboard. Press Ctrl+Shift+V in terminal.', 'warning');
   }
 }
 
@@ -1741,19 +1839,8 @@ function attachEventListeners() {
 
   // Task detail modal buttons
   document.getElementById('btnRefreshTaskLogs')?.addEventListener('click', refreshTaskLogs);
-  document.getElementById('btnSendTerminal')?.addEventListener('click', sendTerminalCommand);
   document.getElementById('btnInterruptTerminal')?.addEventListener('click', interruptTerminal);
   document.getElementById('btnPasteTerminal')?.addEventListener('click', pasteToTerminal);
-
-  // Terminal input - paste event handler
-  document.getElementById('terminalInput')?.addEventListener('paste', handlePaste);
-
-  // Terminal input - send on Enter key
-  document.getElementById('terminalInput')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      sendTerminalCommand();
-    }
-  });
 
   // Task detail modal tabs
   document.querySelectorAll('.task-detail-tab').forEach(tab => {

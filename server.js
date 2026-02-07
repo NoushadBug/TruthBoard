@@ -6,6 +6,7 @@ const bodyParser = require('body-parser');
 const fs = require('fs');
 const path = require('path');
 const { exec, spawn, execSync } = require('child_process');
+const pty = require('node-pty');
 
 const app = express();
 const server = http.createServer(app);
@@ -105,22 +106,144 @@ function isSessionRunning(taskId) {
 // Terminal Streaming via WebSocket
 // ============================================
 
-// Store active terminal connections
+// Store active terminal connections (both tmux and pty)
 const terminalClients = new Map();
+// Store active pty processes
+const ptyProcesses = new Map();
+
+// Create an interactive pty terminal
+function createInteractiveTerminal(taskId, projectPath) {
+  const shell = process.env.SHELL || '/bin/bash';
+  const ptyProcess = pty.spawn(shell, [], {
+    name: 'xterm-256color',
+    cols: 80,
+    rows: 24,
+    cwd: projectPath,
+    env: process.env
+  });
+
+  // Log file for this session
+  const logFile = path.join(LOGS_DIR, `${taskId}.log`);
+  const logStream = fs.createWriteStream(logFile, { flags: 'a' });
+
+  // Pipe pty output to log file
+  ptyProcess.onData((data) => {
+    logStream.write(data);
+  });
+
+  ptyProcesses.set(taskId, { pty: ptyProcess, logStream });
+
+  return ptyProcess;
+}
 
 wss.on('connection', (ws, req) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const taskId = url.searchParams.get('taskId');
+  const mode = url.searchParams.get('mode') || 'tmux'; // 'tmux' or 'pty'
 
   if (!taskId) {
     ws.close();
     return;
   }
 
-  console.log(`Terminal client connected for task: ${taskId}`);
+  console.log(`Terminal client connected for task: ${taskId} (mode: ${mode})`);
 
   const sessionName = `truthboard-${taskId}`;
   let tmuxCapture = null;
+  let ptyProcess = null;
+
+  // ============================================
+  // PTY Mode - Fully Interactive Terminal
+  // ============================================
+  if (mode === 'pty') {
+    // Get the project path for this task
+    let projectPath = process.env.HOME || '/tmp';
+
+    // Try to get project path from boards data
+    const boards = loadBoards();
+    for (const board of boards) {
+      for (const project of board.projects || []) {
+        const task = project.tasks?.find(t => t.id === taskId);
+        if (task) {
+          projectPath = task.projectPath || projectPath;
+          break;
+        }
+      }
+      if (projectPath !== process.env.HOME) break;
+    }
+
+    // Create or get existing pty process
+    if (!ptyProcesses.has(taskId)) {
+      try {
+        ptyProcess = createInteractiveTerminal(taskId, projectPath);
+      } catch (e) {
+        ws.send(JSON.stringify({ type: 'error', data: `Failed to create pty: ${e.message}` }));
+        ws.close();
+        return;
+      }
+    } else {
+      ptyProcess = ptyProcesses.get(taskId).pty;
+    }
+
+    // Send pty output to WebSocket client
+    ptyProcess.onData((data) => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'output', data: data }));
+      }
+    });
+
+    ptyProcess.onExit(({ exitCode, signal }) => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          type: 'exit',
+          data: `Process exited with code ${exitCode}${signal ? ` (signal: ${signal})` : ''}`
+        }));
+      }
+      ptyProcesses.delete(taskId);
+      terminalClients.delete(taskId);
+    });
+
+    // Store client
+    terminalClients.set(taskId, { ws, mode: 'pty', sessionName: null });
+
+    // Handle incoming messages from client
+    ws.on('message', (message) => {
+      try {
+        const data = JSON.parse(message);
+
+        if (data.type === 'input') {
+          // Send input directly to pty
+          if (ptyProcess) {
+            ptyProcess.write(data.input);
+          }
+        } else if (data.type === 'resize') {
+          // Handle terminal resize
+          if (ptyProcess && data.cols && data.rows) {
+            ptyProcess.resize(data.cols, data.rows);
+          }
+        }
+      } catch (e) {
+        console.error('Error handling WebSocket message:', e);
+      }
+    });
+
+    ws.on('close', () => {
+      // Don't kill the pty - it may be reconnected
+      // Just remove the client reference
+      terminalClients.delete(taskId);
+      console.log(`Terminal client disconnected for task: ${taskId}`);
+    });
+
+    ws.on('error', (error) => {
+      console.error('WebSocket error:', error);
+    });
+
+    return; // Exit early for pty mode
+  }
+
+  // ============================================
+  // TMUX Mode - Original polling-based terminal
+  // ============================================
 
   // Function to capture tmux output
   const startCapture = () => {
@@ -148,7 +271,7 @@ wss.on('connection', (ws, req) => {
   }
 
   // Store client
-  terminalClients.set(taskId, { ws, tmuxCapture, sessionName });
+  terminalClients.set(taskId, { ws, tmuxCapture, sessionName, mode: 'tmux' });
 
   ws.on('message', (message) => {
     try {
@@ -604,6 +727,19 @@ function stopSession(taskId) {
   } catch (e) {
     // Session might not exist
   }
+
+  // Also kill any pty process for this task
+  if (ptyProcesses.has(taskId)) {
+    const ptyData = ptyProcesses.get(taskId);
+    try {
+      ptyData.pty.kill();
+      ptyData.logStream.close();
+    } catch (e) {
+      // Ignore errors
+    }
+    ptyProcesses.delete(taskId);
+  }
+
   return { success: true };
 }
 
@@ -792,6 +928,30 @@ app.get('/api/sessions/:taskId/logs', (req, res) => {
     console.error('Error reading logs:', err);
     res.status(500).json({ error: 'Failed to read logs' });
   }
+});
+
+// Get task info (project path, etc.)
+app.get('/api/tasks/:taskId/info', (req, res) => {
+  const { taskId } = req.params;
+  const boards = loadBoards();
+
+  for (const board of boards) {
+    for (const project of board.projects || []) {
+      const task = project.tasks?.find(t => t.id === taskId);
+      if (task) {
+        return res.json({
+          taskId: task.id,
+          title: task.title,
+          description: task.description,
+          projectPath: task.projectPath || project.path,
+          projectName: project.name,
+          projectId: project.id
+        });
+      }
+    }
+  }
+
+  res.status(404).json({ error: 'Task not found' });
 });
 
 app.post('/api/sessions/:taskId/send', (req, res) => {
