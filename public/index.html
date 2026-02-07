@@ -4,308 +4,1085 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>TruthBoard</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bulma@0.9.4/css/bulma.min.css">
   <link href="https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
   <style>
-    * { box-sizing: border-box; }
-    body {
-      background: #0a0a0a;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    :root {
+      /* Neobrutalism Color Palette */
+      --neo-yellow: #FFDE59;
+      --neo-pink: #FF6B9D;
+      --neo-blue: #4ECDC4;
+      --neo-green: #95E616;
+      --neo-purple: #A855F7;
+      --neo-orange: #FF8C42;
+      --neo-red: #FF4757;
+
+      /* Ash/Gray tones */
+      --ash-light: #E8E8E8;
+      --ash-medium: #C4C4C4;
+      --ash-dark: #A0A0A0;
+
+      --bg-primary: #F0F0F0;
+      --bg-card: #FFFFFF;
+
+      --border-black: #000000;
+      --border-width: 3px;
+      --shadow-offset: 4px;
+
+      --text-primary: #1a1a1a;
+      --text-secondary: #4a4a4a;
     }
-    .column-bg { background: #121212; }
-    .card-bg { background: #1a1a1a; }
-    .card-bg:hover { background: #222; }
-    .accent { background: #FF8C42; }
-    .accent:hover { background: #ff9d5f; }
-    .text-accent { color: #FF8C42; }
-    .border-accent { border-color: #FF8C42; }
-    .dragging { opacity: 0.5; }
-    .folder-item:hover { background: #252525; }
-    .folder-item.selected { background: #FF8C42; color: white; }
-    .folder-item.selected .bx-folder { color: white; }
-    ::-webkit-scrollbar { width: 6px; }
-    ::-webkit-scrollbar-track { background: #1a1a1a; }
-    ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
-    ::-webkit-scrollbar-thumb:hover { background: #444; }
-    dialog { backdrop-filter: blur(4px); }
-    dialog::backdrop { background: rgba(0,0,0,0.7); }
+
+    * {
+      font-family: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    html, body {
+      background: linear-gradient(135deg, #c3b3fa78, #9bffc285);
+      color: var(--text-primary);
+      min-height: 100vh;
+    }
+
+    /* Graph-styled gradient ash background */
+    body::before {
+      content: '';
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background-image:
+        /* Grid lines pattern */
+        linear-gradient(rgba(0, 0, 0, 0.12) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 0, 0, 0.12) 1px, transparent 1px),
+        /* Ash gradient overlay */
+        radial-gradient(ellipse at 20% 30%, rgba(200, 200, 200, 0.4) 0%, transparent 50%),
+        radial-gradient(ellipse at 80% 70%, rgba(180, 180, 180, 0.3) 0%, transparent 50%),
+        radial-gradient(ellipse at 50% 50%, rgba(160, 160, 160, 0.2) 0%, transparent 60%);
+      background-size: 40px 40px, 40px 40px, 100% 100%, 100% 100%, 100% 100%;
+      opacity: 1;
+      pointer-events: none;
+      z-index: -1;
+    }
+
+    /* Navbar */
+    .navbar {
+      background: #FFFFFF;
+      border-bottom: var(--border-width) solid var(--border-black);
+      box-shadow: 2px 2px 0px var(--border-black);
+      padding: 0.75rem 1.5rem;
+    }
+
+    .navbar-brand .navbar-item {
+      font-weight: 700;
+      font-size: 1.5rem;
+      color: var(--text-primary);
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+
+    .navbar-brand .navbar-item:hover {
+      background: transparent;
+    }
+
+    /* Container with less padding and wider max-width */
+    .container {
+      padding-left: 1rem;
+      padding-right: 1rem;
+      max-width: 1644px;
+    }
+
+    /* Reduce gaps between columns */
+    .columns {
+      gap: 0.5rem;
+    }
+
+    /* Buttons - Neobrutalism Style */
+    .button {
+      border-radius: 6px;
+      font-weight: 700;
+      font-size: 0.875rem;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      border: var(--border-width) solid var(--border-black);
+      box-shadow: 2px 2px 0px var(--border-black);
+      transition: all 0.1s ease;
+      padding: 0.5rem 1rem;
+      height: auto;
+    }
+
+    .button:hover {
+      transform: translate(1px, 1px);
+      box-shadow: 1px 1px 0px var(--border-black);
+    }
+
+    .button:active {
+      transform: translate(var(--shadow-offset), var(--shadow-offset));
+      box-shadow: none;
+    }
+
+    .button.is-small {
+      font-size: 0.75rem;
+      padding: 0.4rem 0.75rem;
+      height: auto;
+    }
+
+    .button.is-accent {
+      background: #4A4A4A;
+      color: white;
+    }
+
+    .button.is-dark {
+      background: #6B6B6B;
+      color: white;
+    }
+
+    .button.is-danger {
+      background: var(--neo-red);
+      color: white;
+    }
+
+    /* Inputs */
+    .input, .textarea, .select select {
+      background: var(--bg-card);
+      border: var(--border-width) solid var(--border-black);
+      color: var(--text-primary);
+      border-radius: 6px;
+      box-shadow: 2px 2px 0px rgba(0,0,0,0.15);
+    }
+
+    .input:focus, .textarea:focus, .select select:focus {
+      border-color: var(--border-black);
+      box-shadow: 2px 2px 0px var(--neo-purple);
+      outline: none;
+    }
+
+    .select.is-dark select {
+      background: var(--neo-blue);
+      border-color: var(--border-black);
+      color: white;
+    }
+
+    /* Cards */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-black);
+      border-radius: 8px;
+      box-shadow: none;
+      overflow: hidden;
+    }
+
+    .card-header {
+      background: #F8F8F8;
+      border-bottom: var(--border-width) solid var(--border-black);
+      padding: 0.75rem 1rem;
+    }
+
+    .card-header-title {
+      color: var(--text-primary);
+      font-weight: 700;
+      font-size: 0.875rem;
+      text-transform: uppercase;
+    }
+
+    .card-content {
+      padding: 1rem;
+      background: var(--bg-card);
+    }
+
+    /* Task Cards */
+    .task-card {
+      background: var(--bg-card);
+      border: var(--border-width) solid var(--border-black);
+      border-radius: 8px;
+      margin-bottom: 1rem;
+      cursor: grab;
+      box-shadow: 2px 2px 0px var(--border-black);
+      transition: all 0.1s ease;
+    }
+
+    .task-card:hover {
+      transform: translate(-1px, -1px);
+      box-shadow: 3px 3px 0px var(--border-black);
+    }
+
+    .task-card.dragging {
+      opacity: 0.6;
+      transform: rotate(2deg);
+    }
+
+    /* Column sorting styles */
+    .sortable-ghost {
+      opacity: 0.4;
+      background: #e8f4ff !important;
+      border: 2px dashed #3273dc !important;
+    }
+
+    .column-item:active {
+      cursor: grabbing;
+    }
+
+    .column-item .icon {
+      cursor: grab;
+    }
+
+    .column-item .icon:active {
+      cursor: grabbing;
+    }
+
+    .task-card .card-content {
+      padding: 0.875rem 1rem;
+    }
+
+    .task-card .card-content .title {
+      margin-bottom: 0.25rem !important;
+      line-height: 1.4;
+    }
+
+    .task-card .card-content .subtitle {
+      margin-bottom: 0.5rem !important;
+      line-height: 1.3;
+    }
+
+    .task-card .card-content .text-secondary {
+      margin-top: 0.5rem !important;
+      margin-bottom: 0.5rem !important;
+      line-height: 1.4;
+      display: block;
+    }
+
+    .task-card .card-footer {
+      border-top: 1px solid var(--border-black);
+      border-left: none;
+      border-right: none;
+      padding: 0;
+      background: var(--bg-primary);
+    }
+
+    /* Task Action Container */
+    .task-actions-container {
+      display: flex;
+      justify-content: space-between;
+      width: 100%;
+    }
+
+    /* Task Actions - Main (left side) */
+    .task-actions-main {
+      display: flex;
+      flex: 1;
+    }
+
+    /* Task Actions - Secondary (right side) */
+    .task-actions-secondary {
+      display: flex;
+      border-left: none;
+      border-right: none;
+    }
+
+    .task-action-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 40px;
+      min-width: 44px;
+      background: var(--bg-card);
+      border: none;
+      border-left: none;
+      border-right: none;
+      color: var(--text-primary);
+      cursor: pointer;
+      transition: all 0.1s ease;
+      font-size: 1.25rem;
+    }
+
+    .task-action-btn:hover {
+      background: #E8E8E8;
+    }
+
+    .task-action-btn-danger:hover {
+      background: var(--neo-red);
+    }
+
+    /* Column Headers */
+    .column-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.75rem 1rem;
+      background: #FFFFFF;
+      border-bottom: var(--border-width) solid var(--border-black);
+      font-weight: 700;
+      font-size: 0.875rem;
+      text-transform: uppercase;
+      border-radius: 8px 8px 0 0;
+    }
+
+    /* Different colors for each column */
+    .column-header.todo {
+      background: #FFE5E5;
+    }
+
+    .column-header.inprogress {
+      background: #E5F5FF;
+    }
+
+    .column-header.done {
+      background: #E8FFE8;
+    }
+
+    .column-header .count {
+      background: var(--border-black);
+      color: #FFFFFF;
+      padding: 0.25rem 0.625rem;
+      font-size: 0.75rem;
+      font-weight: 700;
+      border-radius: 4px;
+    }
+
+    /* Column content area */
+    .column .content {
+      background: antiquewhite;
+      min-height: 200px;
+      padding: 1rem;
+      border-radius: 0 0 8px 8px;
+    }
+
+    .kanban-column {
+      background: antiquewhite;
+      border-radius: 8px;
+      border: var(--border-width) solid var(--border-black);
+      overflow: hidden;
+    }
+
+    /* Modals */
+    .modal-card {
+      border-radius: 8px;
+      border: var(--border-width) solid var(--border-black);
+      box-shadow: 4px 4px 0px var(--border-black);
+      overflow: hidden;
+    }
+
+    .modal-card-head, .modal-card-foot {
+      background: #F0F0F0;
+      border-color: var(--border-black);
+      border-width: var(--border-width);
+      padding: 1rem 1.25rem;
+    }
+
+    .modal-card-body {
+      background: var(--bg-card);
+      padding: 1.5rem;
+      border: var(--border-width) solid var(--border-black);
+      border-top: none;
+      border-bottom: none;
+    }
+
+    .modal-card-title {
+      color: var(--text-primary);
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .modal-background {
+      background: rgba(0, 0, 0, 0.7);
+    }
+
+    /* Labels */
+    .label {
+      color: var(--text-primary);
+      font-weight: 700;
+      font-size: 0.875rem;
+      text-transform: uppercase;
+    }
+
+    .help {
+      color: var(--text-secondary);
+      font-size: 0.75rem;
+    }
+
+    /* Titles */
+    .title, .subtitle {
+      color: var(--text-primary);
+    }
+
+    .title.is-5 {
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .title.is-6 {
+      font-weight: 700;
+      font-size: 1rem;
+    }
+
+    /* Override Bulma's title + subtitle margin */
+    .title:not(.is-spaced)+.subtitle {
+      margin-top: 0;
+    }
+
+    .subtitle.is-7 {
+      font-size: 0.8125rem;
+      font-weight: 400;
+    }
+
+    /* Tags */
+    .tag {
+      border-radius: 6px;
+      font-weight: 700;
+      border: 2px solid var(--border-black);
+      text-transform: uppercase;
+      font-size: 0.7rem;
+    }
+
+    .tag.is-accent {
+      background: var(--neo-purple);
+      color: white;
+    }
+
+    .tag.is-dark {
+      background: var(--neo-blue);
+      color: white;
+    }
+
+    .tag.is-success {
+      background: var(--neo-green);
+    }
+
+    .tag.is-warning {
+      background: var(--neo-yellow);
+    }
+
+    .tag.is-info {
+      background: var(--neo-blue);
+    }
+
+    /* Status Tags */
+    .status-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.375rem 0.75rem;
+      border: var(--border-width) solid var(--border-black);
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      background: var(--neo-green);
+      box-shadow: 2px 2px 0px var(--border-black);
+    }
+
+    .status-tag.running {
+      background: var(--neo-orange);
+    }
+
+    /* Utilities */
+    .text-muted { color: var(--text-secondary); }
+    .text-secondary { color: var(--text-secondary); }
+    .text-success { color: var(--neo-green); }
+    .text-warning { color: #b8860b; }
+    .text-info { color: var(--neo-blue); }
+    .has-text-small { font-size: 0.75rem; }
+    .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .is-family-monaco { font-family: 'Space Mono', monospace; }
+
+    /* File Browser */
+    .file-item {
+      padding: 0.625rem 0.75rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      border: 2px solid transparent;
+      transition: all 0.1s ease;
+    }
+
+    .file-item:hover {
+      background: var(--neo-yellow);
+      border: 2px solid var(--border-black);
+      box-shadow: 2px 2px 0px var(--border-black);
+    }
+
+    .file-item.is-active {
+      background: var(--neo-purple);
+      color: white;
+      border: 2px solid var(--border-black);
+      box-shadow: 2px 2px 0px var(--border-black);
+    }
+
+    /* Toast */
+    #toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      z-index: 9999;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.3s ease;
+      border: var(--border-width) solid var(--border-black);
+      box-shadow: 2px 2px 0px var(--border-black);
+      font-weight: 700;
+      text-transform: uppercase;
+      border-radius: 6px;
+    }
+
+    #toast.is-active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    #toast.is-info { background: var(--neo-blue); color: white; }
+    #toast.is-success { background: #6B8E6B; color: white; }
+    #toast.is-warning { background: #D4A574; }
+    #toast.is-danger { background: var(--neo-red); color: white; }
+
+    /* Notification class for toast */
+    .notification {
+      border-radius: 6px;
+    }
+
+    /* Checkbox */
+    .checkbox input[type="checkbox"] {
+      accent-color: var(--neo-purple);
+      width: 18px;
+      height: 18px;
+    }
+
+    /* Buttons container */
+    .buttons {
+      flex-wrap: wrap;
+    }
+
+    /* Icon with text buttons */
+    .button-icon-text {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    /* Loading spinner */
+    .bx-spin {
+      animation: neo-spin 1s linear infinite;
+    }
+
+    @keyframes neo-spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    /* Section spacing */
+    .section {
+      padding: 2rem 1rem;
+    }
+
+    /* Container max width */
+    .container {
+      max-width: 1400px;
+    }
+
+    /* Delete button in task actions */
+    .task-action-btn-danger {
+      background: var(--neo-red);
+    }
+
+    /* Checkbox label */
+    .checkbox {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-weight: 600;
+    }
+
+    /* Accent colors for text */
+    .has-text-success { color: var(--neo-green); }
+    .has-text-warning { color: #b8860b; }
+    .has-text-info { color: var(--neo-blue); }
+
+    /* Tags alignment fix */
+    .level-item {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .tags.has-addons {
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .tags.has-addons .tag {
+      align-self: center;
+    }
+
+    .ml-2 {
+      margin-left: 0.5rem;
+    }
+
+    /* Input with icon */
+    .control.has-icons-right .input {
+      padding-right: 2.5em;
+    }
+
+    .control.has-icons-right .icon.is-right {
+      pointer-events: auto;
+      cursor: pointer;
+    }
+
+    .control.has-icons-right .icon.is-right:hover {
+      color: var(--neo-purple);
+    }
+
+    /* Monaco File Browser */
+    .monaco-file-browser {
+      width: 300px;
+      background: #707070;
+      color: white;
+      font-weight: 600;
+      border-right: var(--border-width) solid var(--border-black);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .monaco-file-browser .has-text-small {
+      color: white;
+    }
+
+    .monaco-file-browser .text-muted {
+      color: rgba(255, 255, 255, 0.7);
+    }
+
+    /* Tree view styling */
+    .file-tree-item {
+      cursor: pointer;
+      padding: 0.4rem 0.6rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      border-radius: 4px;
+      transition: background 0.1s ease;
+      user-select: none;
+    }
+
+    .file-tree-item:hover {
+      background: rgba(255, 255, 255, 0.15);
+    }
+
+    .file-tree-item.selected {
+      background: rgba(255, 255, 255, 0.3);
+      border: 1px solid rgba(255, 255, 255, 0.5);
+    }
+
+    .file-tree-item.folder.selected {
+      background: rgba(255, 255, 255, 0.3);
+      border: 1px solid rgba(255, 255, 255, 0.5);
+    }
+
+    .file-tree-item .icon {
+      font-size: 1.1rem;
+    }
+
+    .file-tree-item.folder {
+      font-weight: 600;
+    }
+
+    .file-tree-item.file {
+      font-weight: 400;
+    }
+
+    .file-tree-children {
+      padding-left: 1.2rem;
+    }
+
+    .tree-toggle {
+      width: 16px;
+      height: 16px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      user-select: none;
+      font-size: 0.8rem;
+      transition: transform 0.1s ease;
+    }
+
+    .tree-toggle.expanded {
+      transform: rotate(90deg);
+    }
+
+    .tree-toggle.invisible {
+      visibility: hidden;
+    }
   </style>
 </head>
-<body class="text-gray-100 min-h-screen">
-  <div id="app" class="flex flex-col h-screen">
-    <!-- Navigation -->
-    <nav class="bg-[#121212] border-b border-gray-800 px-4 py-3">
-      <div class="flex items-center justify-between max-w-7xl mx-auto">
-        <!-- Logo -->
-        <div class="flex items-center gap-3">
-          <div class="flex items-center gap-2">
-            <i class="bx bx-rocket text-2xl" style="color: #FF8C42;"></i>
-            <span class="text-lg font-semibold">TruthBoard</span>
-          </div>
-          <span class="w-2 h-2 rounded-full bg-green-500"></span>
-        </div>
+<body>
+  <!-- Navigation -->
+  <nav class="navbar" role="navigation" aria-label="main navigation">
+    <div class="navbar-brand" style="align-items: center;">
+      <a class="navbar-item" href="#">
+        <span class="icon mr-2" style="font-size: 1.75rem;">
+          <i class="bx bx-kanban"></i>
+        </span>
+        <span>TRUTHBOARD</span>
+      </a>
 
-        <!-- Nav Items -->
-        <div class="flex items-center gap-2">
-          <button class="px-4 py-2 rounded-lg text-sm font-medium accent text-white flex items-center gap-2">
-            <i class="bx bx-columns"></i> Boards
-          </button>
-          <button class="px-4 py-2 rounded-lg text-sm font-medium text-gray-400 hover:bg-gray-800 flex items-center gap-2">
-            <i class="bx bx-time"></i> Sessions
-          </button>
-          <button class="px-4 py-2 rounded-lg text-sm font-medium text-gray-400 hover:bg-gray-800 flex items-center gap-2">
-            <i class="bx bx-cog"></i> Settings
-          </button>
-        </div>
+      <a id="navbarBurger" role="button" class="navbar-burger" aria-label="menu" data-target="navbarMenu">
+        <span aria-hidden="true"></span>
+        <span aria-hidden="true"></span>
+        <span aria-hidden="true"></span>
+      </a>
+    </div>
 
-        <!-- Actions -->
-        <div class="flex items-center gap-3">
-          <select id="boardSelector" class="bg-[#1a1a1a] border border-gray-700 rounded-lg px-3 py-2 text-sm">
-            <option value="">Select Board...</option>
-          </select>
-          <button id="manageProjectsBtn" class="px-4 py-2 rounded-lg text-sm font-medium text-gray-400 hover:bg-gray-800 flex items-center gap-2">
-            <i class="bx bx-folder"></i> Projects
-          </button>
-          <button id="addTaskBtn" class="accent text-white px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2">
-            <i class="bx bx-plus"></i> Add Task
-          </button>
-        </div>
-      </div>
-    </nav>
-
-    <!-- Main Content -->
-    <main class="flex-1 overflow-hidden p-6">
-      <div class="max-w-7xl mx-auto h-full flex flex-col">
-        <!-- Stats -->
-        <div class="grid grid-cols-4 gap-4 mb-6">
-          <div class="card-bg rounded-xl p-4 flex items-center gap-4">
-            <div class="w-12 h-12 rounded-xl bg-orange-500/20 flex items-center justify-center">
-              <i class="bx bx-task text-xl" style="color: #FF8C42;"></i>
+    <div id="navbarMenu" class="navbar-menu">
+      <div class="navbar-start">
+        <div class="navbar-item">
+          <div class="control" style="display: flex; gap: 0.5rem; align-items: center;">
+            <div class="select is-small">
+              <select id="boardSelector">
+                <option value="">SELECT BOARD...</option>
+              </select>
             </div>
-            <div>
-              <p id="statTotal" class="text-2xl font-bold">0</p>
-              <p class="text-xs text-gray-500">Total Tasks</p>
-            </div>
-          </div>
-          <div class="card-bg rounded-xl p-4 flex items-center gap-4">
-            <div class="w-12 h-12 rounded-xl bg-green-500/20 flex items-center justify-center">
-              <i class="bx bx-check-circle text-xl text-green-400"></i>
-            </div>
-            <div>
-              <p id="statDone" class="text-2xl font-bold">0</p>
-              <p class="text-xs text-gray-500">Completed</p>
-            </div>
-          </div>
-          <div class="card-bg rounded-xl p-4 flex items-center gap-4">
-            <div class="w-12 h-12 rounded-xl bg-blue-500/20 flex items-center justify-center">
-              <i class="bx bx-refresh text-xl text-blue-400"></i>
-            </div>
-            <div>
-              <p id="statProgress" class="text-2xl font-bold">0</p>
-              <p class="text-xs text-gray-500">In Progress</p>
-            </div>
-          </div>
-          <div class="card-bg rounded-xl p-4 flex items-center gap-4">
-            <div class="w-12 h-12 rounded-xl bg-purple-500/20 flex items-center justify-center">
-              <i class="bx bx-terminal text-xl text-purple-400"></i>
-            </div>
-            <div>
-              <p id="statSessions" class="text-2xl font-bold">0</p>
-              <p class="text-xs text-gray-500">Active Sessions</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Board -->
-        <div id="boardSection" class="flex-1 grid grid-cols-3 gap-4 min-h-0">
-          <!-- To Do -->
-          <div class="column-bg rounded-2xl p-4 flex flex-col min-h-0">
-            <div class="flex items-center justify-between mb-4">
-              <div class="flex items-center gap-2">
-                <i class="bx bx-list-ul text-gray-400"></i>
-                <span class="font-medium">To Do</span>
-                <span id="count-todo" class="w-6 h-6 rounded-full bg-gray-800 text-xs flex items-center justify-center">0</span>
-              </div>
-              <button id="addTodoBtn" class="w-7 h-7 rounded-lg hover:bg-gray-800 flex items-center justify-center">
-                <i class="bx bx-plus text-gray-400"></i>
-              </button>
-            </div>
-            <ul id="todo" class="flex-1 space-y-3 overflow-y-auto min-h-0"></ul>
-          </div>
-
-          <!-- In Progress -->
-          <div class="column-bg rounded-2xl p-4 flex flex-col min-h-0">
-            <div class="flex items-center justify-between mb-4">
-              <div class="flex items-center gap-2">
-                <i class="bx bx-refresh text-blue-400"></i>
-                <span class="font-medium">In Progress</span>
-                <span id="count-inprogress" class="w-6 h-6 rounded-full bg-gray-800 text-xs flex items-center justify-center">0</span>
-              </div>
-              <button id="addProgressBtn" class="w-7 h-7 rounded-lg hover:bg-gray-800 flex items-center justify-center">
-                <i class="bx bx-plus text-gray-400"></i>
-              </button>
-            </div>
-            <ul id="inprogress" class="flex-1 space-y-3 overflow-y-auto min-h-0"></ul>
-          </div>
-
-          <!-- Done -->
-          <div class="column-bg rounded-2xl p-4 flex flex-col min-h-0">
-            <div class="flex items-center justify-between mb-4">
-              <div class="flex items-center gap-2">
-                <i class="bx bx-check-circle text-green-400"></i>
-                <span class="font-medium">Done</span>
-                <span id="count-done" class="w-6 h-6 rounded-full bg-gray-800 text-xs flex items-center justify-center">0</span>
-              </div>
-            </div>
-            <ul id="done" class="flex-1 space-y-3 overflow-y-auto min-h-0"></ul>
-          </div>
-        </div>
-
-        <!-- Empty State -->
-        <div id="emptyState" class="hidden flex-1 flex items-center justify-center">
-          <div class="text-center">
-            <i class="bx bx-board text-6xl text-gray-700 mb-4"></i>
-            <p class="text-gray-500">No board selected</p>
-            <button id="createBoardBtn" class="mt-4 accent text-white px-6 py-2 rounded-lg text-sm font-medium">
-              Create Board
+            <button id="editBoardBtn" class="button is-small" title="Edit Board">
+              <i class="bx bx-pencil"></i>
             </button>
           </div>
         </div>
       </div>
-    </main>
 
-    <!-- Toast -->
-    <div id="toast" class="fixed bottom-6 right-6 hidden"></div>
+      <div class="navbar-end">
+        <div class="navbar-item">
+          <div class="buttons">
+            <button id="openProjectsModal" class="button is-small">
+              <span class="button-icon-text">
+                <i class="bx bx-folder"></i>
+                <span>PROJECTS</span>
+              </span>
+            </button>
+            <button id="openTaskModal" class="button is-small is-accent">
+              <span class="button-icon-text">
+                <i class="bx bx-plus"></i>
+                <span>ADD TASK</span>
+              </span>
+            </button>
+            <button id="openBoardModal" class="button is-small">
+              <span class="button-icon-text">
+                <i class="bx bx-plus"></i>
+                <span>NEW BOARD</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Main Content -->
+  <main class="section">
+    <div class="container">
+      <!-- Board View -->
+      <div id="boardView">
+        <div class="content has-text-centered" style="padding: 4rem 0;">
+          <span class="icon" style="font-size: 3rem;">
+            <i class="bx bx-loader-alt bx-spin"></i>
+          </span>
+          <p class="text-muted mt-4">LOADING...</p>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Create Board Modal -->
+  <div id="modal-board" class="modal">
+    <div class="modal-background" data-close="modal-board"></div>
+    <div class="modal-card" style="width: 400px;">
+      <header class="modal-card-head">
+        <p class="modal-card-title">CREATE BOARD</p>
+        <button class="delete" data-close="modal-board" aria-label="close"></button>
+      </header>
+      <section class="modal-card-body">
+        <div class="field">
+          <label class="label">BOARD NAME</label>
+          <div class="control">
+            <input id="newBoardName" class="input" type="text" placeholder="MY PROJECT BOARD">
+          </div>
+        </div>
+      </section>
+      <footer class="modal-card-foot">
+        <button id="btnCreateBoard" class="button is-accent">CREATE</button>
+        <button class="button" data-close="modal-board">CANCEL</button>
+      </footer>
+    </div>
   </div>
 
-  <!-- Board Modal -->
-  <dialog id="boardModal" class="bg-[#1a1a1a] text-white rounded-2xl shadow-2xl p-0 w-96 border border-gray-800">
-    <form id="boardForm" class="p-6">
-      <h3 class="text-lg font-semibold mb-6">Create New Board</h3>
-      <input type="text" id="boardName" required class="w-full bg-[#121212] border border-gray-700 rounded-xl px-4 py-3 mb-6" placeholder="Board name">
-      <div class="flex justify-end gap-3">
-        <button type="button" class="close-modal px-5 py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-sm">Cancel</button>
-        <button type="submit" class="px-5 py-2.5 rounded-xl accent text-white text-sm font-medium">Create</button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- Manage Projects Modal -->
-  <dialog id="projectsModal" class="bg-[#1a1a1a] text-white rounded-2xl shadow-2xl p-0 w-[500px] border border-gray-800">
-    <div class="p-6">
-      <div class="flex justify-between items-center mb-6">
-        <div>
-          <h3 class="text-lg font-semibold">Projects</h3>
-          <p class="text-sm text-gray-500">Manage projects for this board</p>
+  <!-- Projects Modal -->
+  <div id="modal-projects" class="modal">
+    <div class="modal-background" data-close="modal-projects"></div>
+    <div class="modal-card" style="width: 600px;">
+      <header class="modal-card-head">
+        <p class="modal-card-title">PROJECTS</p>
+        <button class="delete" data-close="modal-projects" aria-label="close"></button>
+      </header>
+      <section class="modal-card-body">
+        <div id="projectsList">
+          <p class="text-muted has-text-centered">NO PROJECTS YET.</p>
         </div>
-        <button class="close-modal text-gray-400 hover:text-white"><i class="bx bx-x text-xl"></i></button>
-      </div>
-
-      <button id="addProjectFromListBtn" class="w-full mb-4 px-4 py-3 rounded-xl accent text-white text-sm font-medium flex items-center justify-center gap-2">
-        <i class="bx bx-plus"></i> Add New Project
-      </button>
-
-      <ul id="projectsList" class="space-y-2 max-h-64 overflow-y-auto"></ul>
-
-      <div class="flex justify-end mt-6">
-        <button type="button" class="close-modal px-5 py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-sm">Close</button>
-      </div>
+      </section>
+      <footer class="modal-card-foot">
+        <button id="openProjectModal" class="button is-accent">ADD PROJECT</button>
+        <button class="button" data-close="modal-projects">CLOSE</button>
+      </footer>
     </div>
-  </dialog>
+  </div>
 
-  <!-- Project Modal -->
-  <dialog id="projectModal" class="bg-[#1a1a1a] text-white rounded-2xl shadow-2xl p-0 w-96 border border-gray-800">
-    <form id="projectForm" class="p-6">
-      <h3 id="projectModalTitle" class="text-lg font-semibold mb-6">Add Project</h3>
-      <input type="hidden" id="editProjectId">
-
-      <label class="block text-sm text-gray-400 mb-2">Project Name</label>
-      <input type="text" id="projectName" required class="w-full bg-[#121212] border border-gray-700 rounded-xl px-4 py-3 mb-4" placeholder="my-app">
-
-      <label class="block text-sm text-gray-400 mb-2">Project Path</label>
-      <div class="flex gap-2 mb-4">
-        <input type="text" id="projectPath" required class="flex-1 bg-[#121212] border border-gray-700 rounded-xl px-4 py-3" placeholder="/home/user/projects">
-        <button type="button" id="browseFolderBtn" class="px-4 py-3 bg-gray-800 hover:bg-gray-700 rounded-xl">
-          <i class="bx bx-folder-open"></i>
-        </button>
-      </div>
-
-      <label class="block text-sm text-gray-400 mb-3">Quick Paths</label>
-      <div id="quickPaths" class="flex flex-wrap gap-2 mb-6"></div>
-
-      <div class="flex justify-end gap-3">
-        <button type="button" class="close-modal px-5 py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-sm">Cancel</button>
-        <button type="submit" class="px-5 py-2.5 rounded-xl accent text-white text-sm font-medium">Save</button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- Folder Modal -->
-  <dialog id="folderModal" class="bg-[#1a1a1a] text-white rounded-2xl shadow-2xl p-0 w-[500px] border border-gray-800">
-    <div class="p-6">
-      <div class="flex justify-between items-center mb-4">
-        <h3 class="text-lg font-semibold">Select Folder</h3>
-        <button class="close-modal text-gray-400 hover:text-white"><i class="bx bx-x text-xl"></i></button>
-      </div>
-
-      <input type="search" id="folderSearchInput" class="w-full bg-[#121212] border border-gray-700 rounded-xl px-4 py-3 mb-4" placeholder="Search folders...">
-
-      <div class="flex items-center gap-2 mb-4">
-        <button id="folderUpBtn" class="px-3 py-2 bg-gray-800 hover:bg-gray-700 rounded-lg text-sm flex items-center gap-1">
-          <i class="bx bx-arrow-up"></i> Up
-        </button>
-        <button id="folderHomeBtn" class="px-3 py-2 bg-gray-800 hover:bg-gray-700 rounded-lg text-sm flex items-center gap-1">
-          <i class="bx bx-home"></i> Home
-        </button>
-        <span id="currentPathDisplay" class="text-gray-500 text-xs flex-1 truncate font-mono"></span>
-      </div>
-
-      <ul id="folderList" class="bg-[#121212] rounded-xl max-h-64 overflow-y-auto mb-4"></ul>
-
-      <p class="text-sm text-gray-400 mb-4">Selected: <span id="selectedFolderDisplay" class="text-white">None</span></p>
-
-      <div class="flex justify-end gap-3">
-        <button type="button" class="close-modal px-5 py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-sm">Cancel</button>
-        <button id="folderSelectBtn" class="px-5 py-2.5 rounded-xl accent text-white text-sm font-medium">Select</button>
-      </div>
+  <!-- Add/Edit Project Modal -->
+  <div id="modal-project" class="modal">
+    <div class="modal-background" data-close="modal-project"></div>
+    <div class="modal-card" style="width: 500px;">
+      <header class="modal-card-head">
+        <p class="modal-card-title" id="projectModalTitle">ADD PROJECT</p>
+        <button class="delete" data-close="modal-project" aria-label="close"></button>
+      </header>
+      <section class="modal-card-body">
+        <input type="hidden" id="projectEditId" value="">
+        <div class="field">
+          <label class="label">PROJECT NAME</label>
+          <div class="control">
+            <input id="projectName" class="input" type="text" placeholder="my-project">
+          </div>
+        </div>
+        <div class="field">
+          <label class="label">PROJECT PATH</label>
+          <div class="control has-icons-right">
+            <input id="projectPath" class="input" type="text" placeholder="/path/to/project">
+            <span class="icon is-small is-right" style="cursor: pointer; pointer-events: auto;" onclick="browseProjectPath()">
+              <i class="bx bx-folder-open"></i>
+            </span>
+          </div>
+          <p class="help">ENTER THE FULL PATH TO YOUR PROJECT DIRECTORY OR CLICK THE ICON TO BROWSE</p>
+        </div>
+      </section>
+      <footer class="modal-card-foot">
+        <button id="btnSaveProject" class="button is-accent">SAVE PROJECT</button>
+        <button class="button" data-close="modal-project">CANCEL</button>
+      </footer>
     </div>
-  </dialog>
+  </div>
 
-  <!-- Task Modal -->
-  <dialog id="taskModal" class="bg-[#1a1a1a] text-white rounded-2xl shadow-2xl p-0 w-96 border border-gray-800">
-    <form id="taskForm" class="p-6">
-      <h3 id="taskModalTitle" class="text-lg font-semibold mb-6">Add Task</h3>
-      <input type="hidden" id="editTaskId">
+  <!-- Edit Board Modal -->
+  <div id="modal-edit-board" class="modal">
+    <div class="modal-background" data-close="modal-edit-board"></div>
+    <div class="modal-card" style="width: 600px;">
+      <header class="modal-card-head">
+        <p class="modal-card-title">EDIT BOARD</p>
+        <button class="delete" data-close="modal-edit-board" aria-label="close"></button>
+      </header>
+      <section class="modal-card-body">
+        <input type="hidden" id="editBoardId" value="">
+        <div class="field">
+          <label class="label">BOARD NAME</label>
+          <div class="control">
+            <input id="editBoardName" class="input" type="text" placeholder="BOARD NAME">
+          </div>
+        </div>
 
-      <label class="block text-sm text-gray-400 mb-2">Project</label>
-      <select id="taskProject" required class="w-full bg-[#121212] border border-gray-700 rounded-xl px-4 py-3 mb-4">
-        <option value="">Select Project...</option>
-      </select>
+        <div class="field">
+          <label class="label">TRANSFER TASKS TO ANOTHER BOARD</label>
+          <div class="control">
+            <div class="select is-fullwidth">
+              <select id="transferBoardSelect">
+                <option value="">SELECT BOARD...</option>
+              </select>
+            </div>
+          </div>
+          <p class="help">SELECT A BOARD TO TRANSFER ALL TASKS FROM THIS BOARD</p>
+        </div>
 
-      <label class="block text-sm text-gray-400 mb-2">Task Title</label>
-      <input type="text" id="taskTitle" required class="w-full bg-[#121212] border border-gray-700 rounded-xl px-4 py-3 mb-4" placeholder="What needs to be done?">
+        <div class="field">
+          <label class="label">OR TRANSFER INDIVIDUAL TASKS</label>
+          <div class="control">
+            <div id="boardTasksList" style="max-height: 200px; overflow-y: auto; border: 2px solid var(--border-black); border-radius: 6px; padding: 0.5rem; background: #F8F8F8;">
+              <p class="text-muted">LOADING TASKS...</p>
+            </div>
+          </div>
+        </div>
+      </section>
+      <footer class="modal-card-foot">
+        <button id="btnSaveBoardEdit" class="button is-accent">SAVE CHANGES</button>
+        <button class="button" data-close="modal-edit-board">CANCEL</button>
+      </footer>
+    </div>
+  </div>
 
-      <label class="block text-sm text-gray-400 mb-2">Description (optional)</label>
-      <textarea id="taskDescription" rows="2" class="w-full bg-[#121212] border border-gray-700 rounded-xl px-4 py-3 mb-6" placeholder="Add details..."></textarea>
+  <!-- Columns Management Modal -->
+  <div id="modal-columns" class="modal">
+    <div class="modal-background" data-close="modal-columns"></div>
+    <div class="modal-card" style="width: 700px; height: 80vh;">
+      <header class="modal-card-head">
+        <p class="modal-card-title">MANAGE COLUMNS</p>
+        <button class="delete" data-close="modal-columns" aria-label="close"></button>
+      </header>
+      <section class="modal-card-body">
+        <div id="columnsList" style="max-height: calc(80vh - 180px); overflow-y: auto; border: 1px solid var(--border-black); border-radius: 6px; padding: 0.5rem; background: #F8F8F8;">
+          <!-- Columns will be rendered here -->
+        </div>
+      </section>
+      <footer class="modal-card-foot">
+        <button id="btnAddColumn" class="button is-small">
+          <span class="icon"><i class="bx bx-plus"></i></span>
+          <span>Add Column</span>
+        </button>
+        <button id="btnSaveColumns" class="button is-accent">Save Changes</button>
+        <button class="button" data-close="modal-columns">Cancel</button>
+      </footer>
+    </div>
+  </div>
 
-      <div class="flex justify-end gap-3">
-        <button type="button" class="close-modal px-5 py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-sm">Cancel</button>
-        <button type="submit" class="px-5 py-2.5 rounded-xl accent text-white text-sm font-medium">Save</button>
-      </div>
-    </form>
-  </dialog>
+  <!-- Add/Edit Task Modal -->
+  <div id="modal-task" class="modal">
+    <div class="modal-background" data-close="modal-task"></div>
+    <div class="modal-card" style="width: 500px;">
+      <header class="modal-card-head">
+        <p class="modal-card-title" id="taskModalTitle">ADD TASK</p>
+        <button class="delete" data-close="modal-task" aria-label="close"></button>
+      </header>
+      <section class="modal-card-body">
+        <input type="hidden" id="taskEditId" value="">
+        <div class="field">
+          <label class="label">PROJECT</label>
+          <div class="control">
+            <div class="select is-fullwidth">
+              <select id="taskProjectSelect">
+                <option value="">SELECT PROJECT...</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label">TASK TITLE</label>
+          <div class="control">
+            <input id="taskTitle" class="input" type="text" placeholder="WHAT NEEDS TO BE DONE?">
+          </div>
+        </div>
+        <div class="field">
+          <label class="label">DESCRIPTION</label>
+          <div class="control">
+            <textarea id="taskDescription" class="textarea" rows="3" placeholder="ADD DETAILS..."></textarea>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label">AI AGENT CONFIGURATION</label>
+          <div class="control">
+            <label class="checkbox">
+              <input type="checkbox" id="aiAutoStart" checked>
+              AUTO-START CLAUDE CODE
+            </label>
+          </div>
+          <div class="control mt-2">
+            <label class="checkbox">
+              <input type="checkbox" id="aiShellOnly">
+              SHELL ONLY (NO AI)
+            </label>
+          </div>
+          <div class="control mt-3">
+            <label class="label">AI EXECUTOR</label>
+            <div class="select is-fullwidth">
+              <select id="aiExecutor">
+                <option value="CLAUDE_CODE">CLAUDE CODE</option>
+                <option value="AMP">AMP</option>
+                <option value="GEMINI">GEMINI</option>
+                <option value="CODEX">CODEX</option>
+                <option value="OPENCODE">OPENCODE</option>
+                <option value="CURSOR_AGENT">CURSOR AGENT</option>
+                <option value="QWEN_CODE">QWEN CODE</option>
+                <option value="COPILOT">COPILOT</option>
+                <option value="DROID">DROID</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </section>
+      <footer class="modal-card-foot">
+        <button id="btnSaveTask" class="button is-accent">SAVE TASK</button>
+        <button class="button" data-close="modal-task">CANCEL</button>
+      </footer>
+    </div>
+  </div>
 
-  <script type="module">
-    import { invoke } from '@tauri-apps/api/core';
-    window.__TAURI_INVOKE__ = invoke;
-    window.dispatchEvent(new CustomEvent('tauri-ready'));
-    const script = document.createElement('script');
-    script.src = 'desktop.js';
-    document.head.appendChild(script);
-    const appScript = document.createElement('script');
-    appScript.src = 'app.js';
-    document.head.appendChild(appScript);
-  </script>
+  <!-- Monaco Editor Modal -->
+  <div id="modal-monaco" class="modal">
+    <div class="modal-background" data-close="modal-monaco"></div>
+    <div class="modal-card" style="width: 96vw; height: 97vh;">
+      <header class="modal-card-head">
+        <p class="modal-card-title">CODE EDITOR</p>
+        <button class="delete" data-close="modal-monaco" aria-label="close"></button>
+      </header>
+      <section class="modal-card-body p-0" style="height: calc(100% - 140px);">
+        <div class="is-flex" style="height: 100%;">
+          <!-- File Browser -->
+          <div class="monaco-file-browser">
+            <div class="p-3" style="border-bottom: 2px solid var(--border-black);">
+              <p class="has-text-small font-weight-bold">CURRENT PATH:</p>
+              <p id="monacoCurrentPath" class="has-text-small is-family-monaco truncate">/</p>
+            </div>
+            <div class="px-2 py-2" style="border-bottom: 2px solid var(--border-black);">
+              <div class="buttons" style="flex-wrap: wrap;">
+                <button onclick="navigateToParent()" class="button is-small" style="flex: 1;">
+                  <span class="button-icon-text">
+                    <i class="bx bx-arrow-back"></i>
+                    <span>PARENT</span>
+                  </span>
+                </button>
+                <button onclick="navigateToRoot()" class="button is-small" style="flex: 1;">
+                  <span class="button-icon-text">
+                    <i class="bx bx-home"></i>
+                    <span>ROOT</span>
+                  </span>
+                </button>
+                <button onclick="createNewFile()" class="button is-small" style="flex: 1;">
+                  <span class="button-icon-text">
+                    <i class="bx bx-file-plus"></i>
+                    <span>NEW FILE</span>
+                  </span>
+                </button>
+                <button onclick="createNewFolder()" class="button is-small" style="flex: 1;">
+                  <span class="button-icon-text">
+                    <i class="bx bx-folder-plus"></i>
+                    <span>NEW FOLDER</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+            <div style="flex: 1; overflow-y: auto; padding: 0.5rem;" id="monacoFilesList">
+              <p class="text-muted has-text-centered">NO FILES</p>
+            </div>
+          </div>
+          <!-- Editor -->
+          <div style="flex: 1;">
+            <div id="monaco-container" style="height: 100%;"></div>
+          </div>
+        </div>
+      </section>
+      <footer class="modal-card-foot">
+        <button id="btnSaveMonaco" class="button is-accent">
+          <span class="button-icon-text">
+            <i class="bx bx-save"></i>
+            <span>SAVE FILE</span>
+          </span>
+        </button>
+        <button class="button" data-close="modal-monaco">
+          <span class="button-icon-text">
+            <i class="bx bx-x"></i>
+            <span>CLOSE</span>
+          </span>
+        </button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="notification"></div>
+
+  <!-- Scripts -->
+  <script src="api.js" defer></script>
+  <script src="app.js" defer></script>
 </body>
 </html>

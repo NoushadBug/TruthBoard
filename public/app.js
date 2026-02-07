@@ -1,201 +1,418 @@
-// TruthBoard - Simple Kanban Board
-// State
-let boards = [];
-let currentBoard = null;
-let systemInfo = { home: '/home', user: 'user', hostname: 'localhost' };
+// TruthBoard - Web-Only Version with Traditional Event Listeners
+// State management with Petite-Vue for reactive rendering only
 
-// Folder browser state
-let folderCallback = null;
-let currentFolderPath = '/home';
-let allDirectories = [];
-let selectedFolderPath = null;
+// AI Agent configuration presets
+const AI_EXECUTORS = [
+  { value: 'CLAUDE_CODE', label: 'Claude Code' },
+  { value: 'AMP', label: 'AMP' },
+  { value: 'GEMINI', label: 'Gemini' },
+  { value: 'CODEX', label: 'Codex' },
+  { value: 'OPENCODE', label: 'OpenCode' },
+  { value: 'CURSOR_AGENT', label: 'Cursor Agent' },
+  { value: 'QWEN_CODE', label: 'QWen Code' },
+  { value: 'COPILOT', label: 'Copilot' },
+  { value: 'DROID', label: 'Droid' }
+];
 
-// DOM helper
-const el = (id) => document.getElementById(id);
+const defaultAIConfig = {
+  autoStart: true,
+  executor: 'CLAUDE_CODE',
+  shellOnly: false
+};
 
-// Toast Notification
+// Global state
+const state = {
+  boards: [],
+  currentBoard: null,
+  systemInfo: { home: '/home', user: 'user', hostname: 'localhost' },
+  mobileMenuOpen: false,
+  monaco: {
+    loaded: false,
+    loading: false,
+    currentFile: null,
+    editor: null,
+    projectPath: '',
+    files: [],
+    fileTree: {},  // New: tree structure
+    expandedFolders: new Set(),  // New: track expanded folders
+    fileSearch: ''
+  }
+};
+
+// Format file size
+function formatFileSize(bytes) {
+  if (!bytes) return '';
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  return (bytes / (1024 * 1024 * 1024)).toFixed(1) + ' GB';
+}
+
+// Toast notification
 function showToast(message, type = 'info') {
-  const toast = el('toast');
-  const colors = {
-    success: 'bg-green-600',
-    error: 'bg-red-600',
-    info: 'bg-blue-600',
-    warning: 'bg-yellow-600'
-  };
-  toast.className = `fixed bottom-4 right-4 px-4 py-3 rounded shadow-lg text-white ${colors[type]} max-w-sm z-50`;
+  const toast = document.getElementById('toast');
+  if (!toast) return;
   toast.textContent = message;
-  toast.classList.remove('hidden');
-  setTimeout(() => toast.classList.add('hidden'), 3000);
+  toast.className = `notification is-${type}`;
+  toast.classList.add('is-active');
+  setTimeout(() => toast.classList.remove('is-active'), 3000);
 }
 
 // Modal helpers
 function openModal(id) {
-  el(id).showModal();
+  const modal = document.getElementById(id);
+  if (modal) modal.classList.add('is-active');
 }
 
 function closeModal(id) {
-  el(id).close();
-  const form = el(id).querySelector('form');
-  if (form) form.reset();
+  const modal = document.getElementById(id);
+  if (modal) modal.classList.remove('is-active');
 }
 
-// Escape HTML
-function esc(str) {
-  if (!str) return '';
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
-}
-
-// Load system info
-async function loadSystemInfo() {
-  try {
-    systemInfo = await API.getSystemInfo();
-    currentFolderPath = systemInfo.home;
-  } catch (err) {
-    console.log('Using default system info');
-  }
-}
-
-// Load boards
+// Board operations
 async function loadBoards() {
   try {
-    boards = await API.getBoards();
-    updateBoardSelector();
+    state.boards = await API.getBoards();
+    renderBoardSelector();
+    if (!state.currentBoard && state.boards.length > 0) {
+      await selectBoard(state.boards[0].id);
+    }
   } catch (err) {
     console.error('Failed to load boards:', err);
   }
 }
 
-// Update board selector
-function updateBoardSelector() {
-  const sel = el('boardSelector');
-  sel.innerHTML = '<option value="">Select Board...</option>';
-  boards.forEach(b => {
-    const opt = document.createElement('option');
-    opt.value = b.id;
-    opt.textContent = b.name;
-    sel.appendChild(opt);
-  });
-
-  if (!currentBoard && boards.length > 0) {
-    selectBoard(boards[0].id);
-  } else if (currentBoard) {
-    sel.value = currentBoard.id;
-  }
+function renderBoardSelector() {
+  const sel = document.getElementById('boardSelector');
+  if (!sel) return;
+  sel.innerHTML = '<option value="">Select a board...</option>' +
+    state.boards.map(b => `<option value="${b.id}">${b.name}</option>`).join('');
+  if (state.currentBoard) sel.value = state.currentBoard.id;
 }
 
-// Select board
 async function selectBoard(boardId) {
   if (!boardId) {
-    currentBoard = null;
-    renderBoard();
+    state.currentBoard = null;
+    renderBoardView();
     return;
   }
-
   try {
     const all = await API.getBoards();
-    currentBoard = all.find(b => b.id === boardId);
-    renderBoard();
+    state.currentBoard = all.find(b => b.id === boardId);
+    renderBoardSelector();
+    renderBoardView();
+    // Wait for DOM to update before initializing drag drop
+    requestAnimationFrame(() => initDragDrop());
   } catch (err) {
     console.error('Failed to select board:', err);
   }
 }
 
-// Update statistics
-function updateStats() {
-  let total = 0, done = 0, inProgress = 0, sessions = 0;
-  currentBoard?.projects?.forEach(proj => {
-    proj.tasks.forEach(task => {
-      total++;
-      if (task.status === 'done') done++;
-      if (task.status === 'inprogress') inProgress++;
-      if (task.sessionRunning) sessions++;
-    });
-  });
-  el('statTotal').textContent = total;
-  el('statDone').textContent = done;
-  el('statProgress').textContent = inProgress;
-  el('statSessions').textContent = sessions;
+async function createBoard() {
+  const input = document.getElementById('newBoardName');
+  const name = input?.value?.trim();
+  if (!name) {
+    showToast('Please enter a board name', 'warning');
+    return;
+  }
+  try {
+    const board = await API.createBoard(name, '');
+    state.boards.push(board);
+    if (input) input.value = '';
+    closeModal('modal-board');
+    await selectBoard(board.id);
+    showToast('Board created!', 'success');
+  } catch (err) {
+    showToast(err.toString(), 'danger');
+  }
 }
 
-// Render board
-function renderBoard() {
-  const columns = ['todo', 'inprogress', 'done'];
-  const counts = { todo: 0, inprogress: 0, done: 0 };
-
-  columns.forEach(col => el(col).innerHTML = '');
-
-  if (!currentBoard) {
-    el('boardSection').classList.add('hidden');
-    el('emptyState').classList.remove('hidden');
-    updateStats();
+// Edit board - open modal
+window.openEditBoardModal = function() {
+  if (!state.currentBoard) {
+    showToast('No board selected', 'warning');
     return;
   }
 
-  el('boardSection').classList.remove('hidden');
-  el('emptyState').classList.add('hidden');
+  document.getElementById('editBoardId').value = state.currentBoard.id;
+  document.getElementById('editBoardName').value = state.currentBoard.name;
 
-  currentBoard.projects.forEach(proj => {
+  // Populate board selector for transfer
+  const transferSelect = document.getElementById('transferBoardSelect');
+  transferSelect.innerHTML = '<option value="">SELECT BOARD...</option>' +
+    state.boards
+      .filter(b => b.id !== state.currentBoard.id)
+      .map(b => `<option value="${b.id}">${b.name}</option>`)
+      .join('');
+
+  // Render tasks for individual transfer
+  renderBoardTasksList();
+
+  openModal('modal-edit-board');
+};
+
+// Render tasks list for transfer
+function renderBoardTasksList() {
+  const container = document.getElementById('boardTasksList');
+  if (!container || !state.currentBoard) return;
+
+  const allTasks = [];
+  state.currentBoard.projects?.forEach(proj => {
     proj.tasks.forEach(task => {
-      const col = task.status;
-      if (columns.includes(col)) {
-        el(col).appendChild(createTaskCard(task));
-        counts[col]++;
-      }
+      allTasks.push({ ...task, projectName: proj.name, projectId: proj.id });
     });
   });
 
-  columns.forEach(col => el(`count-${col}`).textContent = counts[col]);
-  updateStats();
+  if (allTasks.length === 0) {
+    container.innerHTML = '<p class="text-muted has-text-centered">NO TASKS IN THIS BOARD</p>';
+    return;
+  }
+
+  container.innerHTML = allTasks.map(task => `
+    <div class="mb-2" style="display: flex; align-items: center; gap: 0.5rem;">
+      <span style="flex: 1; font-size: 0.875rem;">${task.title} <span class="text-muted">(${task.projectName})</span></span>
+      <select class="select is-small" style="width: auto;" onchange="transferTask('${task.id}', '${task.projectId}', this.value)">
+        <option value="">KEEP</option>
+        ${state.boards.filter(b => b.id !== state.currentBoard.id).map(b =>
+          `<option value="${b.id}">${b.name}</option>`
+        ).join('')}
+      </select>
+    </div>
+  `).join('');
 }
 
-// Create task card
-function createTaskCard(task) {
-  const li = document.createElement('li');
-  li.className = 'card-bg rounded-xl p-3 cursor-move border border-gray-800/50';
-  li.dataset.taskId = task.id;
-  li.dataset.status = task.status;
+// Transfer single task to another board
+window.transferTask = async function(taskId, fromProjectId, toBoardId) {
+  if (!toBoardId) return;
 
-  const statusDot = task.sessionRunning
-    ? '<span class="w-2 h-2 rounded-full bg-green-500 inline-block mr-1" title="Running"></span>'
-    : '<span class="w-2 h-2 rounded-full bg-gray-500 inline-block mr-1" title="Stopped"></span>';
+  if (!confirm('Transfer this task to another board?')) {
+    // Reset select
+    event.target.value = '';
+    return;
+  }
 
-  li.innerHTML = `
-    <div class="mb-2">
-      <p class="text-sm font-medium text-white truncate">${statusDot}${esc(task.title)}</p>
-      <p class="text-xs text-gray-500 truncate">${esc(task.projectName || '')}</p>
+  try {
+    // First, we need to find or create a project in the target board
+    const targetBoard = await API.getBoard(toBoardId);
+    const fromProject = state.currentBoard.projects.find(p => p.id === fromProjectId);
+    const task = fromProject.tasks.find(t => t.id === taskId);
+
+    // Find or create project with same path in target board
+    let targetProject = targetBoard.projects.find(p => p.path === fromProject.path);
+    if (!targetProject) {
+      targetProject = await API.createProject(toBoardId, fromProject.name, fromProject.path);
+    }
+
+    // Transfer the task
+    await API.createTask(toBoardId, targetProject.id, task.title, task.description || '', task.status);
+    await API.deleteTask(state.currentBoard.id, fromProjectId, taskId);
+
+    showToast('Task transferred!', 'success');
+    await selectBoard(state.currentBoard.id);
+    renderBoardTasksList();
+  } catch (err) {
+    showToast(err.toString(), 'danger');
+  }
+};
+
+// Save board edits
+window.saveBoardEdit = async function() {
+  const boardId = document.getElementById('editBoardId').value;
+  const newName = document.getElementById('editBoardName').value.trim();
+  const transferToBoardId = document.getElementById('transferBoardSelect').value;
+
+  if (!newName) {
+    showToast('Board name is required', 'warning');
+    return;
+  }
+
+  try {
+    // Update board name
+    await API.updateBoard(boardId, newName);
+
+    // Transfer all tasks if a board is selected
+    if (transferToBoardId) {
+      if (!confirm(`Transfer all tasks from "${newName}" to the selected board? This will move ALL tasks.`)) {
+        return;
+      }
+
+      const allProjects = [...(state.currentBoard.projects || [])];
+      for (const project of allProjects) {
+        const allTasks = [...(project.tasks || [])];
+        for (const task of allTasks) {
+          await transferTask(task.id, project.id, transferToBoardId);
+        }
+      }
+      showToast('Board updated and tasks transferred!', 'success');
+    } else {
+      showToast('Board updated!', 'success');
+    }
+
+    closeModal('modal-edit-board');
+    await loadBoards();
+  } catch (err) {
+    showToast(err.toString(), 'danger');
+  }
+};
+
+// Render the board view
+function renderBoardView() {
+  const container = document.getElementById('boardView');
+  if (!container) return;
+
+  if (!state.currentBoard) {
+    container.innerHTML = '<div class="section"><div class="content has-text-centered"><p class="text-muted">Select or create a board to get started</p></div></div>';
+    return;
+  }
+
+  // Calculate stats for each column
+  const columnStats = {};
+  let totalTasks = 0;
+  let sessionsCount = 0;
+
+  // Initialize column stats
+  (state.currentBoard.columns || [
+    { id: 'todo', name: 'To Do', color: 'antiquewhite' },
+    { id: 'inprogress', name: 'In Progress', color: 'aqua' },
+    { id: 'done', name: 'Done', color: 'darkseagreen' }
+  ]).forEach(col => {
+    columnStats[col.id] = 0;
+  });
+
+  // Count tasks per column
+  state.currentBoard.projects?.forEach(proj => {
+    proj.tasks.forEach(task => {
+      totalTasks++;
+      if (columnStats.hasOwnProperty(task.status)) {
+        columnStats[task.status]++;
+      }
+      if (task.sessionRunning) sessionsCount++;
+    });
+  });
+
+  const columns = state.currentBoard.columns || [
+    { id: 'todo', name: 'To Do', color: 'antiquewhite' },
+    { id: 'inprogress', name: 'In Progress', color: 'aqua' },
+    { id: 'done', name: 'Done', color: 'darkseagreen' }
+  ];
+
+  // Generate column stats HTML
+  const columnStatsHtml = columns.map(col => `
+    <div class="tags has-addons ml-2">
+      <span class="tag is-dark">${col.name}</span>
+      <span class="tag is-info">${columnStats[col.id] || 0}</span>
     </div>
-    ${task.description ? `<p class="text-xs text-gray-600 mb-3 truncate">${esc(task.description)}</p>` : ''}
-    <div class="flex gap-1.5">
-      <button onclick="startTask('${task.id}')" class="flex-1 px-2 py-1.5 rounded-lg bg-green-600/20 hover:bg-green-600/30 text-green-400 text-xs" title="Start">
-        <i class="bx bx-play"></i>
-      </button>
-      <button onclick="stopTask('${task.id}')" class="flex-1 px-2 py-1.5 rounded-lg bg-red-600/20 hover:bg-red-600/30 text-red-400 text-xs" title="Stop">
-        <i class="bx bx-stop"></i>
-      </button>
-      <button onclick="openTerminal('${task.id}')" class="flex-1 px-2 py-1.5 rounded-lg bg-gray-700 hover:bg-gray-600 text-gray-400 text-xs" title="Terminal">
-        <i class="bx bx-terminal"></i>
-      </button>
-      <button onclick="openVSCode('${task.id}')" class="flex-1 px-2 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 text-xs" title="VS Code">
-        <i class="bx bx-code-alt"></i>
-      </button>
-      <button onclick="editTask('${task.id}')" class="flex-1 px-2 py-1.5 rounded-lg bg-gray-700 hover:bg-gray-600 text-gray-400 text-xs" title="Edit">
-        <i class="bx bx-pencil"></i>
-      </button>
-      <button onclick="deleteTask('${task.id}')" class="flex-1 px-2 py-1.5 rounded-lg bg-red-600/20 hover:bg-red-600/30 text-red-400 text-xs" title="Delete">
-        <i class="bx bx-trash"></i>
-      </button>
+  `).join('');
+
+  container.innerHTML = `
+    <div class="level mb-4">
+      <div class="level-left">
+        <div class="level-item">
+          <div class="tags has-addons">
+            <span class="tag is-dark">Tasks</span>
+            <span class="tag is-info">${totalTasks}</span>
+          </div>
+          ${columnStatsHtml}
+          ${sessionsCount > 0 ? `<div class="tags has-addons ml-2"><span class="tag is-dark">Sessions</span><span class="tag is-accent">${sessionsCount}</span></div>` : ''}
+        </div>
+      </div>
+      <div class="level-right">
+        <button class="button is-small" onclick="openColumnsModal()">
+          <span class="icon"><i class="bx bx-columns"></i></span>
+          <span>Edit Columns</span>
+        </button>
+      </div>
+    </div>
+    <div class="columns">
+      ${columns.map((col, index) => renderColumn(col.id, col.name, col.color, columns.length, index)).join('')}
     </div>
   `;
 
-  return li;
+  // Attach event listeners to buttons
+  attachTaskButtonListeners();
 }
 
-// Find helpers
+function renderColumn(status, title, color, totalColumns, index) {
+  const tasks = getTasksByStatus(status);
+  const count = tasks.length;
+
+  // Calculate column width based on total columns
+  // Bulma has 12 column grid, so we divide 12 by total columns
+  const columnWidth = Math.floor(12 / totalColumns);
+
+  return `
+    <div class="column is-${columnWidth}">
+      <div class="card">
+        <div class="column-header" style="background: ${color};">
+          <span>${title}</span>
+          <span class="count">${count}</span>
+        </div>
+        <div class="card-content p-2" id="${status}" style="min-height: 200px; max-height: calc(100vh - 280px); overflow-y: auto;">
+          ${tasks.map(task => renderTaskCard(task)).join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderTaskCard(task) {
+  const statusColor = task.status === 'done' ? 'text-success' : task.status === 'inprogress' ? 'text-warning' : 'text-info';
+  return `
+    <div class="task-card" data-task-id="${task.id}" draggable="true">
+      <div class="card-content">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem;">
+          <p class="title is-6 ${statusColor} mb-1" style="margin-bottom: 0.25rem; flex: 1;">${task.title}</p>
+          <p class="subtitle is-7 text-muted" style="margin-bottom: 0.25rem;">${task.projectName}</p>
+        </div>
+        ${task.description ? `<p class="text-secondary is-size-7 mb-2" style="margin-bottom: 0.5rem; margin-top: 0.5rem;">${task.description.substring(0, 100)}${task.description.length > 100 ? '...' : ''}</p>` : ''}
+        ${task.sessionRunning ? '<span class="status-tag running"><i class="bx bx-loader-alt bx-spin" style="margin-right: 4px;"></i>Session Running</span>' : ''}
+      </div>
+      <footer class="card-footer">
+        <div class="task-actions-container">
+          <div class="task-actions-main">
+            <button class="task-action-btn" onclick="handleTaskAction('${task.id}', 'start')" title="Start">
+              <i class="bx bx-play"></i>
+            </button>
+            <button class="task-action-btn" onclick="handleTaskAction('${task.id}', 'stop')" title="Stop">
+              <i class="bx bx-stop"></i>
+            </button>
+            <button class="task-action-btn" onclick="handleTaskAction('${task.id}', 'terminal')" title="Terminal">
+              <i class="bx bx-terminal"></i>
+            </button>
+            <button class="task-action-btn" onclick="handleTaskAction('${task.id}', 'vscode')" title="VS Code">
+              <i class="bx bx-code-alt"></i>
+            </button>
+            <button class="task-action-btn" onclick="handleTaskAction('${task.id}', 'edit')" title="Edit Code">
+              <i class="bx bx-edit"></i>
+            </button>
+          </div>
+          <div class="task-actions-secondary">
+            <button class="task-action-btn" onclick="handleTaskAction('${task.id}', 'editTask')" title="Edit Task">
+              <i class="bx bx-pencil"></i>
+            </button>
+            <button class="task-action-btn task-action-btn-danger" onclick="handleTaskAction('${task.id}', 'delete')" title="Delete">
+              <i class="bx bx-trash"></i>
+            </button>
+          </div>
+        </div>
+      </footer>
+    </div>
+  `;
+}
+
+function getTasksByStatus(status) {
+  const tasks = [];
+  state.currentBoard?.projects?.forEach(proj => {
+    proj.tasks.filter(t => t.status === status).forEach(task => {
+      tasks.push({ ...task, projectName: proj.name, projectPath: proj.path });
+    });
+  });
+  return tasks;
+}
+
 function findTask(taskId) {
   let found = null;
-  currentBoard?.projects?.forEach(proj => {
+  state.currentBoard?.projects?.forEach(proj => {
     const t = proj.tasks.find(x => x.id === taskId);
     if (t) found = t;
   });
@@ -203,543 +420,933 @@ function findTask(taskId) {
 }
 
 function findProjectByTask(taskId) {
-  return currentBoard?.projects?.find(proj =>
+  return state.currentBoard?.projects?.find(proj =>
     proj.tasks.some(t => t.id === taskId)
   );
 }
 
-// === Board Actions ===
-
-async function createBoard(name) {
+// Global handler for task actions
+window.handleTaskAction = async function(taskId, action) {
   try {
-    const board = await API.createBoard(name, '');
-    boards.push(board);
-    updateBoardSelector();
-    selectBoard(board.id);
-    closeModal('boardModal');
-    showToast('Board created!', 'success');
-  } catch (err) {
-    showToast(err.toString(), 'error');
-  }
-}
-
-// === Project Actions ===
-
-function loadProjects() {
-  const list = el('projectsList');
-  if (!currentBoard?.projects?.length) {
-    list.innerHTML = '<li class="text-gray-500 text-center py-8 text-sm">No projects yet. Add one to get started.</li>';
-    return;
-  }
-
-  list.innerHTML = '';
-  currentBoard.projects.forEach(p => {
-    const taskCount = p.tasks?.length || 0;
-    const li = document.createElement('li');
-    li.className = 'card-bg rounded-xl p-4 flex justify-between items-center border border-gray-800/50';
-    li.innerHTML = `
-      <div class="overflow-hidden flex-1">
-        <div class="flex items-center gap-2 mb-1">
-          <i class="bx bx-folder text-yellow-500"></i>
-          <p class="font-medium text-sm truncate">${esc(p.name)}</p>
-        </div>
-        <p class="text-xs text-gray-500 font-mono truncate">${esc(p.path)}</p>
-        <p class="text-xs text-gray-600 mt-1"><span class="text-accent">${taskCount}</span> tasks</p>
-      </div>
-      <div class="flex gap-2 ml-3">
-        <button onclick="editProject('${p.id}')" class="w-8 h-8 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-400 hover:text-white flex items-center justify-center">
-          <i class="bx bx-pencil text-sm"></i>
-        </button>
-        <button onclick="deleteProject('${p.id}')" class="w-8 h-8 rounded-lg bg-red-600/20 hover:bg-red-600/30 text-red-400 flex items-center justify-center">
-          <i class="bx bx-trash text-sm"></i>
-        </button>
-      </div>
-    `;
-    list.appendChild(li);
-  });
-}
-
-function loadQuickPaths() {
-  const container = el('quickPaths');
-  container.innerHTML = '';
-
-  // Common project paths
-  const quickPaths = [
-    { name: 'projects', path: `${systemInfo.home}/projects` },
-    { name: 'dev', path: `${systemInfo.home}/dev` },
-    { name: 'work', path: `${systemInfo.home}/work` },
-    { name: 'code', path: `${systemInfo.home}/code` },
-  ];
-
-  quickPaths.forEach(p => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'text-xs px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded';
-    btn.textContent = p.name;
-    btn.onclick = () => {
-      el('projectPath').value = p.path;
-      // Auto-generate name from last folder
-      const folderName = p.path.split('/').filter(Boolean).pop() || '';
-      if (folderName && !el('projectName').value) {
-        el('projectName').value = folderName;
+    switch (action) {
+      case 'start': {
+        const task = findTask(taskId);
+        if (!task) return;
+        const aiConfig = task.aiAgent || defaultAIConfig;
+        await API.startSession(taskId, task.projectPath, aiConfig, task.title, task.description || '');
+        showToast('Session started!', 'success');
+        break;
       }
-    };
-    container.appendChild(btn);
-  });
-}
-
-async function addProject(name, path) {
-  try {
-    await API.createProject(currentBoard.id, name, path);
-    await selectBoard(currentBoard.id);
-    closeModal('projectModal');
-    // Reload and reopen projects modal
-    loadProjects();
-    openModal('projectsModal');
-    showToast('Project added!', 'success');
+      case 'stop':
+        await API.stopSession(taskId);
+        showToast('Session stopped!', 'success');
+        break;
+      case 'terminal': {
+        const task = findTask(taskId);
+        if (!task) return;
+        await API.openTerminal(taskId, task.projectPath);
+        showToast('Terminal opened!', 'success');
+        break;
+      }
+      case 'vscode': {
+        const task = findTask(taskId);
+        if (!task) return;
+        await API.openVSCode(task.projectPath);
+        showToast('VS Code opened!', 'success');
+        break;
+      }
+      case 'edit':
+        openMonaco(taskId);
+        return; // Don't refresh
+      case 'editTask':
+        editTask(taskId);
+        return; // Don't refresh
+      case 'delete':
+        if (!confirm('Delete this task?')) return;
+        const proj = findProjectByTask(taskId);
+        await API.deleteTask(state.currentBoard.id, proj.id, taskId);
+        showToast('Task deleted!', 'success');
+        break;
+    }
+    await selectBoard(state.currentBoard.id);
   } catch (err) {
-    showToast(err.toString(), 'error');
+    showToast(err.toString(), 'danger');
   }
-}
+};
 
-async function editProject(projectId) {
-  const p = currentBoard.projects.find(x => x.id === projectId);
-  if (!p) return;
+// Project operations
+function renderProjectsModal() {
+  const container = document.getElementById('projectsList');
+  if (!container || !state.currentBoard) return;
 
-  el('editProjectId').value = projectId;
-  el('projectName').value = p.name;
-  el('projectPath').value = p.path;
-  el('projectModalTitle').textContent = 'Edit Project';
-  loadQuickPaths();
-  closeModal('projectsModal');
-  openModal('projectModal');
-}
-
-async function updateProject(projectId, name, path) {
-  try {
-    await API.updateProject(currentBoard.id, projectId, name, path);
-    await selectBoard(currentBoard.id);
-    closeModal('projectModal');
-    el('projectModalTitle').textContent = 'Add Project';
-    // Reload and reopen projects modal
-    loadProjects();
-    openModal('projectsModal');
-    showToast('Project updated!', 'success');
-  } catch (err) {
-    showToast(err.toString(), 'error');
-  }
-}
-
-async function deleteProject(projectId) {
-  if (!confirm('Delete this project and all its tasks?')) return;
-  try {
-    await API.deleteProject(currentBoard.id, projectId);
-    await selectBoard(currentBoard.id);
-    loadProjects();
-    showToast('Project deleted!', 'success');
-  } catch (err) {
-    showToast(err.toString(), 'error');
-  }
-}
-
-// === Folder Browser ===
-
-function openFolderBrowser(callback) {
-  folderCallback = callback;
-  selectedFolderPath = null;
-  el('selectedFolderDisplay').textContent = 'None';
-  loadFolder(currentFolderPath);
-  openModal('folderModal');
-}
-
-async function loadFolder(path) {
-  const list = el('folderList');
-  const pathDisplay = el('currentPathDisplay');
-
-  list.innerHTML = '<li class="p-3 text-center text-gray-500 text-sm">Loading...</li>';
-  pathDisplay.textContent = path;
-  el('selectedFolderDisplay').textContent = 'None';
-  selectedFolderPath = null;
-
-  try {
-    const entries = await API.listDirectory(path);
-    allDirectories = entries;
-
-    pathDisplay.textContent = path;
-    currentFolderPath = path;
-
-    // Disable up button if at root
-    el('folderUpBtn').disabled = (path === '/');
-
-    renderFolderList(entries);
-  } catch (err) {
-    list.innerHTML = `<li class="p-3 text-center text-red-400 text-sm">Error: ${esc(err.toString())}</li>`;
-  }
-}
-
-function renderFolderList(entries, search = '') {
-  const list = el('folderList');
-  list.innerHTML = '';
-
-  // Filter by search
-  const filtered = search
-    ? entries.filter(e => e.name.toLowerCase().includes(search.toLowerCase()))
-    : entries;
-
-  if (filtered.length === 0) {
-    list.innerHTML = '<li class="p-3 text-center text-gray-500 text-sm">No folders found</li>';
+  if (state.currentBoard.projects?.length === 0) {
+    container.innerHTML = '<p class="text-muted has-text-centered">No projects yet. Add one below!</p>';
     return;
   }
 
-  filtered.forEach(entry => {
-    const li = document.createElement('li');
-    li.className = 'folder-item px-3 py-2 cursor-pointer flex items-center gap-2 text-sm';
-    li.dataset.path = entry.full_path;
+  container.innerHTML = state.currentBoard.projects.map(proj => `
+    <div class="box mb-3" style="background: var(--bg-card); border: 1px solid var(--border-color);">
+      <div class="level">
+        <div class="level-left">
+          <div>
+            <p class="title is-5 mb-1">${proj.name}</p>
+            <p class="text-muted is-size-7">${proj.path}</p>
+            <p class="text-muted is-size-7">${proj.tasks?.length || 0} tasks</p>
+          </div>
+        </div>
+        <div class="level-right">
+          <button class="button is-small is-info mr-1" onclick="handleProjectAction('${proj.id}', 'edit')">Edit</button>
+          <button class="button is-small is-danger" onclick="handleProjectAction('${proj.id}', 'delete')">Delete</button>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
 
-    // Highlight search match
-    let name = esc(entry.name);
-    if (search) {
-      const regex = new RegExp(`(${escRegex(search)})`, 'gi');
-      name = name.replace(regex, '<mark class="bg-yellow-600/50 text-white">$1</mark>');
+window.handleProjectAction = async function(projectId, action) {
+  if (action === 'edit') {
+    const p = state.currentBoard.projects.find(x => x.id === projectId);
+    if (!p) return;
+    document.getElementById('projectEditId').value = projectId;
+    document.getElementById('projectName').value = p.name;
+    document.getElementById('projectPath').value = p.path;
+    closeModal('modal-projects');
+    openModal('modal-project');
+    // Validate the existing path
+    await validateProjectPath();
+  } else if (action === 'delete') {
+    if (!confirm('Delete this project and all its tasks?')) return;
+    try {
+      await API.deleteProject(state.currentBoard.id, projectId);
+      await selectBoard(state.currentBoard.id);
+      renderProjectsModal();
+      showToast('Project deleted!', 'success');
+    } catch (err) {
+      showToast(err.toString(), 'danger');
+    }
+  }
+};
+
+async function saveProject() {
+  const editId = document.getElementById('projectEditId')?.value || '';
+  const name = document.getElementById('projectName')?.value || '';
+  const path = document.getElementById('projectPath')?.value || '';
+
+  if (!name || !path) {
+    showToast('Please fill in all fields', 'warning');
+    return;
+  }
+
+  try {
+    if (editId) {
+      await API.updateProject(state.currentBoard.id, editId, name, path);
+      showToast('Project updated!', 'success');
+    } else {
+      await API.createProject(state.currentBoard.id, name, path);
+      showToast('Project added!', 'success');
+    }
+    closeModal('modal-project');
+    await selectBoard(state.currentBoard.id);
+    renderProjectsModal();
+    clearProjectForm();
+  } catch (err) {
+    showToast(err.toString(), 'danger');
+  }
+}
+
+function clearProjectForm() {
+  document.getElementById('projectEditId').value = '';
+  document.getElementById('projectName').value = '';
+  document.getElementById('projectPath').value = '';
+  // Reset validation message
+  const helpText = document.querySelector('#modal-project .control.has-icons-right .help');
+  if (helpText) {
+    helpText.textContent = 'Enter the full path to your project directory or click the icon to browse';
+    helpText.style.color = '';
+  }
+}
+
+// Column Management
+let tempColumns = [];
+
+window.openColumnsModal = async function() {
+  if (!state.currentBoard) return;
+
+  // Copy columns to temp array
+  tempColumns = JSON.parse(JSON.stringify(state.currentBoard.columns || [
+    { id: 'todo', name: 'To Do', color: 'antiquewhite' },
+    { id: 'inprogress', name: 'In Progress', color: 'aqua' },
+    { id: 'done', name: 'Done', color: 'darkseagreen' }
+  ]));
+
+  renderColumnsList();
+  openModal('modal-columns');
+};
+
+function renderColumnsList() {
+  const container = document.getElementById('columnsList');
+  if (!container) return;
+
+  if (tempColumns.length === 0) {
+    container.innerHTML = '<p class="text-muted has-text-centered">No columns. Add one below!</p>';
+    return;
+  }
+
+  container.innerHTML = tempColumns.map((col, index) => `
+    <div class="box mb-2 p-3 column-item" style="background: white; border: 1px solid var(--border-black); cursor: move;" data-column-index="${index}">
+      <div class="level">
+        <div class="level-left">
+          <span class="icon mr-2" style="cursor: grab; color: #666;">
+            <i class="bx bx-drag-vertical"></i>
+          </span>
+          <div class="field" style="flex: 1;">
+            <label class="label is-small">Column ID</label>
+            <input class="input is-small column-id-input" value="${col.id}" placeholder="todo" data-index="${index}">
+          </div>
+          <div class="field ml-2" style="flex: 1;">
+            <label class="label is-small">Display Name</label>
+            <input class="input is-small column-name-input" value="${col.name}" placeholder="To Do" data-index="${index}">
+          </div>
+          <div class="field ml-2" style="flex: 1;">
+            <label class="label is-small">Background Color</label>
+            <input class="input is-small column-color-input" value="${col.color}" placeholder="antiquewhite" data-index="${index}">
+          </div>
+        </div>
+        <div class="level-right">
+          <button class="button is-small is-danger" onclick="removeColumn(${index})">
+            <span class="icon"><i class="bx bx-trash"></i></span>
+          </button>
+        </div>
+      </div>
+      <div class="level mt-2">
+        <div class="level-left">
+          <span class="tag is-small" style="background: ${col.color};">${col.name}</span>
+        </div>
+      </div>
+    </div>
+  `).join('');
+
+  // Add event listeners to inputs for live preview
+  container.querySelectorAll('.column-id-input').forEach(input => {
+    input.addEventListener('input', (e) => {
+      const index = parseInt(e.target.dataset.index);
+      tempColumns[index].id = e.target.value;
+    });
+  });
+
+  container.querySelectorAll('.column-name-input').forEach(input => {
+    input.addEventListener('input', (e) => {
+      const index = parseInt(e.target.dataset.index);
+      tempColumns[index].name = e.target.value;
+      const tag = e.target.closest('.box').querySelector('.tag');
+      if (tag) tag.textContent = e.target.value;
+    });
+  });
+
+  container.querySelectorAll('.column-color-input').forEach(input => {
+    input.addEventListener('input', (e) => {
+      const index = parseInt(e.target.dataset.index);
+      tempColumns[index].color = e.target.value;
+      const box = e.target.closest('.box');
+      const tag = box?.querySelector('.tag');
+      if (tag) tag.style.background = e.target.value;
+    });
+  });
+
+  // Initialize Sortable for column reordering
+  if (typeof Sortable !== 'undefined') {
+    // Destroy existing sortable instance if any
+    if (container._sortable) {
+      container._sortable.destroy();
+    }
+    container._sortable = Sortable.create(container, {
+      animation: 150,
+      handle: '.column-item',
+      ghostClass: 'sortable-ghost',
+      onEnd: function(evt) {
+        // Reorder tempColumns array based on new DOM order
+        const newOrder = [];
+        container.querySelectorAll('.column-item').forEach(item => {
+          const oldIndex = parseInt(item.dataset.columnIndex);
+          newOrder.push(tempColumns[oldIndex]);
+        });
+        tempColumns = newOrder;
+        // Re-render to update indices
+        renderColumnsList();
+      }
+    });
+  }
+}
+
+window.addColumn = function() {
+  const newId = 'column-' + Date.now();
+  tempColumns.push({
+    id: newId,
+    name: 'New Column',
+    color: 'lightgray'
+  });
+  renderColumnsList();
+};
+
+window.removeColumn = function(index) {
+  if (tempColumns.length <= 1) {
+    showToast('You must have at least one column', 'warning');
+    return;
+  }
+  tempColumns.splice(index, 1);
+  renderColumnsList();
+};
+
+async function saveColumns() {
+  try {
+    // Validate columns
+    const ids = new Set();
+    for (const col of tempColumns) {
+      if (!col.id || !col.name) {
+        showToast('All columns must have an ID and name', 'warning');
+        return;
+      }
+      if (ids.has(col.id)) {
+        showToast(`Duplicate column ID: ${col.id}`, 'warning');
+        return;
+      }
+      ids.add(col.id);
     }
 
-    li.innerHTML = `
-      <i class="bx bx-folder text-yellow-500"></i>
-      <span class="flex-1 truncate">${name}</span>
-    `;
-
-    li.onclick = () => selectFolderInList(entry.full_path, entry.name, li);
-    li.ondblclick = () => loadFolder(entry.full_path);
-
-    list.appendChild(li);
-  });
-}
-
-function selectFolderInList(path, name, li) {
-  selectedFolderPath = path;
-  el('selectedFolderDisplay').textContent = name;
-
-  // Update selection visual
-  document.querySelectorAll('.folder-item').forEach(item => item.classList.remove('selected'));
-  if (li) li.classList.add('selected');
-}
-
-function escRegex(str) {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-// === Task Actions ===
-
-function updateTaskProjectSelector() {
-  const sel = el('taskProject');
-  sel.innerHTML = '<option value="">Select Project...</option>';
-  currentBoard?.projects?.forEach(p => {
-    const opt = document.createElement('option');
-    opt.value = p.id;
-    opt.textContent = p.name;
-    sel.appendChild(opt);
-  });
-}
-
-async function addTask(projectId, title, description) {
-  try {
-    await API.createTask(currentBoard.id, projectId, title, description);
-    await selectBoard(currentBoard.id);
-    closeModal('taskModal');
-    showToast('Task created!', 'success');
+    await API.updateBoard(state.currentBoard.id, state.currentBoard.name, state.currentBoard.description, tempColumns);
+    await selectBoard(state.currentBoard.id);
+    closeModal('modal-columns');
+    showToast('Columns saved!', 'success');
   } catch (err) {
-    showToast(err.toString(), 'error');
+    showToast(err.toString(), 'danger');
   }
 }
 
-async function editTask(taskId) {
+// Browse project path - opens a native folder picker dialog
+window.browseProjectPath = async function() {
+  try {
+    // Use server-side folder picker (zenity/kdialog)
+    const result = await API.pickFolder();
+
+    if (result.success && result.path) {
+      document.getElementById('projectPath').value = result.path;
+      // Validate and auto-fill project name
+      await validateProjectPath();
+    } else {
+      showToast(result.error || 'Failed to select folder', 'danger');
+    }
+  } catch (err) {
+    // Fallback to prompt if folder picker fails
+    console.error('Folder picker error:', err);
+    const path = prompt('Enter the full path to your project directory:', '/mnt/projects/');
+    if (path) {
+      document.getElementById('projectPath').value = path;
+      await validateProjectPath();
+    }
+  }
+};
+
+// Live folder validation
+let validationDebounce = null;
+async function validateProjectPath() {
+  const pathInput = document.getElementById('projectPath');
+  const helpText = pathInput?.parentElement?.querySelector('.help');
+  const pathValue = pathInput?.value?.trim();
+
+  if (!pathValue || !pathInput) return;
+
+  // Clear existing help text
+  if (helpText) {
+    helpText.textContent = 'Enter the full path to your project directory or click the icon to browse';
+    helpText.style.color = '';
+  }
+
+  // Debounce validation
+  if (validationDebounce) clearTimeout(validationDebounce);
+  validationDebounce = setTimeout(async () => {
+    try {
+      const result = await API.validateFolder(pathValue);
+
+      if (helpText) {
+        if (result.exists && result.isDirectory) {
+          // Path exists and is a directory - update to absolute path
+          pathInput.value = result.absolutePath;
+          helpText.innerHTML = `<span style="color: var(--neo-green);"><i class="bx bx-check"></i> Valid directory: ${result.absolutePath}</span>`;
+          // Auto-fill project name if empty
+          const nameInput = document.getElementById('projectName');
+          if (nameInput && !nameInput.value) {
+            const pathParts = result.absolutePath.split('/');
+            nameInput.value = pathParts[pathParts.length - 1] || pathParts[pathParts.length - 2] || '';
+          }
+        } else if (result.exists && !result.isDirectory) {
+          helpText.innerHTML = `<span style="color: var(--neo-red);"><i class="bx bx-x"></i> Path exists but is not a directory</span>`;
+        } else {
+          helpText.innerHTML = `<span style="color: var(--neo-orange);"><i class="bx bx-error"></i> Directory does not exist</span>`;
+        }
+      }
+    } catch (err) {
+      if (helpText) {
+        helpText.innerHTML = `<span style="color: var(--neo-red);"><i class="bx bx-x"></i> Unable to validate path</span>`;
+      }
+    }
+  }, 300);
+}
+
+// Task operations
+function renderTaskForm() {
+  const select = document.getElementById('taskProjectSelect');
+  if (!select || !state.currentBoard) return;
+
+  select.innerHTML = state.currentBoard.projects.map(p =>
+    `<option value="${p.id}">${p.name}</option>`
+  ).join('');
+}
+
+function editTask(taskId) {
   const task = findTask(taskId);
   const proj = findProjectByTask(taskId);
   if (!task || !proj) return;
 
-  el('editTaskId').value = taskId;
-  el('taskProject').value = proj.id;
-  el('taskTitle').value = task.title;
-  el('taskDescription').value = task.description || '';
-  el('taskModalTitle').textContent = 'Edit Task';
-  updateTaskProjectSelector();
-  openModal('taskModal');
+  document.getElementById('taskEditId').value = taskId;
+  renderTaskForm();
+  document.getElementById('taskProjectSelect').value = proj.id;
+  document.getElementById('taskTitle').value = task.title;
+  document.getElementById('taskDescription').value = task.description || '';
+
+  const aiConfig = task.aiAgent || defaultAIConfig;
+  document.getElementById('aiAutoStart').checked = aiConfig.autoStart;
+  document.getElementById('aiExecutor').value = aiConfig.executor;
+  document.getElementById('aiShellOnly').checked = aiConfig.shellOnly;
+
+  openModal('modal-task');
 }
 
-async function updateTask(taskId, projectId, title, description) {
+async function saveTask() {
+  const editId = document.getElementById('taskEditId')?.value || '';
+  const projectId = document.getElementById('taskProjectSelect')?.value || '';
+  const title = document.getElementById('taskTitle')?.value || '';
+  const description = document.getElementById('taskDescription')?.value || '';
+  const aiAgent = {
+    autoStart: document.getElementById('aiAutoStart')?.checked ?? true,
+    executor: document.getElementById('aiExecutor')?.value || 'CLAUDE_CODE',
+    shellOnly: document.getElementById('aiShellOnly')?.checked ?? false
+  };
+
+  if (!projectId) {
+    showToast('Select a project', 'warning');
+    return;
+  }
+  if (!title) {
+    showToast('Enter a task title', 'warning');
+    return;
+  }
+
   try {
-    const proj = findProjectByTask(taskId);
-    if (!proj) return;
-    await API.updateTask(currentBoard.id, proj.id, taskId, title, description, null);
-    await selectBoard(currentBoard.id);
-    closeModal('taskModal');
-    el('taskModalTitle').textContent = 'Add Task';
-    showToast('Task updated!', 'success');
+    if (editId) {
+      const proj = findProjectByTask(editId);
+      await API.updateTask(state.currentBoard.id, proj.id, editId, title, description, null, aiAgent);
+      showToast('Task updated!', 'success');
+    } else {
+      await API.createTask(state.currentBoard.id, projectId, title, description, aiAgent);
+      showToast('Task created!', 'success');
+    }
+    closeModal('modal-task');
+    await selectBoard(state.currentBoard.id);
+    clearTaskForm();
   } catch (err) {
-    showToast(err.toString(), 'error');
+    showToast(err.toString(), 'danger');
   }
 }
 
-async function deleteTask(taskId) {
-  if (!confirm('Delete this task?')) return;
-  try {
-    const proj = findProjectByTask(taskId);
-    if (!proj) return;
-    await API.deleteTask(currentBoard.id, proj.id, taskId);
-    await selectBoard(currentBoard.id);
-    showToast('Task deleted!', 'success');
-  } catch (err) {
-    showToast(err.toString(), 'error');
-  }
+function clearTaskForm() {
+  document.getElementById('taskEditId').value = '';
+  document.getElementById('taskProjectSelect').value = '';
+  document.getElementById('taskTitle').value = '';
+  document.getElementById('taskDescription').value = '';
+  document.getElementById('aiAutoStart').checked = true;
+  document.getElementById('aiExecutor').value = 'CLAUDE_CODE';
+  document.getElementById('aiShellOnly').checked = false;
 }
 
-// === Session Actions ===
+function openAddTaskModal() {
+  if (!state.currentBoard) {
+    showToast('Select a board first', 'warning');
+    return;
+  }
+  if (!state.currentBoard.projects?.length) {
+    showToast('No projects found. Please add a project first.', 'warning');
+    openModal('modal-projects');
+    return;
+  }
+  clearTaskForm();
+  renderTaskForm();
+  openModal('modal-task');
+}
 
-async function startTask(taskId) {
+// Monaco Editor
+async function openMonaco(taskId) {
   const task = findTask(taskId);
   if (!task) return;
-  try {
-    await API.startSession(taskId, task.project_path);
-    await selectBoard(currentBoard.id);
-    showToast('Session started!', 'success');
-  } catch (err) {
-    showToast(err.toString(), 'error');
+
+  state.monaco.projectPath = task.projectPath;
+  state.monaco.currentPath = task.projectPath; // Track current browsing path
+  openModal('modal-monaco');
+
+  if (!state.monaco.loaded) {
+    await loadMonaco();
+  }
+
+  await loadMonacoFiles();
+}
+
+async function loadMonaco() {
+  if (state.monaco.loading || state.monaco.loaded) return;
+  state.monaco.loading = true;
+
+  return new Promise((resolve) => {
+    const loader = document.createElement('script');
+    loader.src = 'https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs/loader.js';
+    loader.onload = () => {
+      window.require.config({ paths: { vs: 'https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs' } });
+      window.require(['vs/editor/editor.main'], () => {
+        state.monaco.loaded = true;
+        state.monaco.loading = false;
+        initMonacoEditor();
+        resolve();
+      });
+    };
+    document.head.appendChild(loader);
+  });
+}
+
+function initMonacoEditor() {
+  const container = document.getElementById('monaco-container');
+  if (container && !state.monaco.editor) {
+    state.monaco.editor = window.monaco.editor.create(container, {
+      value: '// Select a file to edit',
+      language: 'javascript',
+      theme: 'vs-dark',
+      minimap: { enabled: false },
+      fontSize: 14,
+      lineNumbers: 'on',
+      scrollBeyondLastLine: false,
+      automaticLayout: true
+    });
   }
 }
 
-async function stopTask(taskId) {
+async function loadMonacoFiles() {
   try {
-    await API.stopSession(taskId);
-    await selectBoard(currentBoard.id);
-    showToast('Session stopped!', 'success');
+    const result = await API.listFiles(state.monaco.projectPath);
+    state.monaco.files = (result.files || []).map(f => ({
+      ...f,
+      path: f.path || f.fullPath || `${state.monaco.projectPath}/${f.name}`,
+      name: f.name,
+      type: f.type || (f.name.includes('.') ? 'file' : 'directory')
+    }));
+    // Build the file tree
+    state.monaco.fileTree = buildFileTree(state.monaco.files, state.monaco.projectPath);
+    renderMonacoFiles();
   } catch (err) {
-    showToast(err.toString(), 'error');
+    console.error('Failed to load files:', err);
+    showToast('Failed to load files', 'danger');
   }
 }
 
-async function openTerminal(taskId) {
-  const task = findTask(taskId);
-  if (!task) return;
+function renderMonacoFiles() {
+  const container = document.getElementById('monacoFilesList');
+  const pathDisplay = document.getElementById('monacoCurrentPath');
+
+  if (!container) return;
+
+  // Update current path display
+  if (pathDisplay) {
+    pathDisplay.textContent = state.monaco.currentPath || state.monaco.projectPath || '/';
+  }
+
+  if (Object.keys(state.monaco.fileTree).length === 0) {
+    container.innerHTML = '<p class="text-muted has-text-centered">No files found</p>';
+    return;
+  }
+
+  // Render the tree
+  container.innerHTML = renderFileTree(state.monaco.fileTree, 0);
+}
+
+// Build file tree from flat file list
+function buildFileTree(files, basePath = '') {
+  const tree = {};
+
+  files.forEach(file => {
+    const relativePath = file.path.startsWith(basePath)
+      ? file.path.substring(basePath.length).replace(/^\//, '')
+      : file.path;
+
+    if (!relativePath) return;
+
+    const parts = relativePath.split('/');
+    let current = tree;
+
+    parts.forEach((part, index) => {
+      if (!current[part]) {
+        const isFile = index === parts.length - 1 && file.type !== 'directory';
+        current[part] = isFile ? { _file: file } : {};
+      }
+      if (index < parts.length - 1 || file.type === 'directory') {
+        if (current[part]._file) current[part] = {};
+        current = current[part];
+      }
+    });
+  });
+
+  return tree;
+}
+
+// Render file tree recursively
+function renderFileTree(tree, depth, parentPath = '') {
+  const entries = Object.entries(tree).sort(([a, valA], [b, valB]) => {
+    const aIsFile = '_file' in valA;
+    const bIsFile = '_file' in valB;
+    if (aIsFile && !bIsFile) return 1;
+    if (!aIsFile && bIsFile) return -1;
+    return a.localeCompare(b);
+  });
+
+  if (entries.length === 0) return '';
+
+  return entries.map(([name, value]) => {
+    const isFile = '_file' in value;
+    const fullPath = parentPath ? `${parentPath}/${name}` : name;
+    const isExpanded = state.monaco.expandedFolders.has(fullPath);
+    const isSelected = state.monaco.currentFile === fullPath;
+
+    if (isFile) {
+      const file = value._file;
+      const icon = getFileIcon(file.name);
+      return `
+        <div class="file-tree-item file ${isSelected ? 'selected' : ''}"
+             style="padding-left: ${depth * 16 + 8}px"
+             onclick="openMonacoFile('${fullPath.replace(/'/g, "\\'")}')">
+          <span class="tree-toggle invisible"></span>
+          <span class="icon"><i class="bx ${icon}"></i></span>
+          <span class="truncate">${name}</span>
+        </div>
+      `;
+    } else {
+      // Directory
+      const children = Object.keys(value).length > 0 ? renderFileTree(value, depth + 1, fullPath) : '';
+      const isCurrentPath = state.monaco.currentPath === fullPath;
+      return `
+        <div>
+          <div class="file-tree-item folder ${isCurrentPath ? 'selected' : ''}"
+               style="padding-left: ${depth * 16 + 8}px"
+               onclick="toggleFolder('${fullPath.replace(/'/g, "\\'")}')">
+            <span class="tree-toggle ${isExpanded ? 'expanded' : ''} ${children ? '' : 'invisible'}">
+              <i class="bx bx-chevron-right"></i>
+            </span>
+            <span class="icon"><i class="bx ${isExpanded ? 'bx-folder-open' : 'bx-folder'}"></i></span>
+            <span class="truncate">${name}</span>
+          </div>
+          <div class="file-tree-children" style="display: ${isExpanded ? 'block' : 'none'};">
+            ${children}
+          </div>
+        </div>
+      `;
+    }
+  }).join('');
+}
+
+// Get file icon based on extension
+function getFileIcon(filename) {
+  const ext = filename.split('.').pop().toLowerCase();
+  const iconMap = {
+    'js': 'bx-bracket',
+    'ts': 'bx-bracket',
+    'jsx': 'bx-bracket',
+    'tsx': 'bx-bracket',
+    'html': 'bx-html5',
+    'css': 'bx-css3',
+    'json': 'bx-data',
+    'md': 'bx-file',
+    'txt': 'bx-file',
+    'py': 'bx-code-alt',
+    'go': 'bx-code-alt',
+    'rs': 'bx-code-alt',
+    'java': 'bx-code-alt',
+    'cpp': 'bx-code-alt',
+    'c': 'bx-code-alt',
+    'h': 'bx-code-alt',
+    'php': 'bx-code-alt',
+    'rb': 'bx-code-alt',
+    'vue': 'bx-vuejs',
+    'svg': 'bx-image',
+    'png': 'bx-image',
+    'jpg': 'bx-image',
+    'jpeg': 'bx-image',
+    'gif': 'bx-image',
+    'woff': 'bx-font',
+    'woff2': 'bx-font',
+    'ttf': 'bx-font',
+    'eot': 'bx-font',
+  };
+  return iconMap[ext] || 'bx-file';
+}
+
+// Toggle folder expansion
+window.toggleFolder = function(folderPath) {
+  if (state.monaco.expandedFolders.has(folderPath)) {
+    state.monaco.expandedFolders.delete(folderPath);
+  } else {
+    state.monaco.expandedFolders.add(folderPath);
+  }
+  // Set as current path for creating new files/folders
+  state.monaco.currentPath = folderPath;
+  renderMonacoFiles();
+};
+
+// Navigate to a directory (for compatibility)
+window.navigateToDirectory = async function(dirPath) {
+  // Expand the folder
+  state.monaco.expandedFolders.add(dirPath);
+  state.monaco.currentPath = dirPath;
+  renderMonacoFiles();
+};
+
+// Navigate to parent directory
+window.navigateToParent = async function() {
+  const current = state.monaco.currentPath || state.monaco.projectPath;
+  const parent = current.split('/').slice(0, -1).join('/') || '/';
+  state.monaco.currentPath = parent;
+  await loadMonacoFiles();
+};
+
+// Navigate to project root
+window.navigateToRoot = async function() {
+  state.monaco.currentPath = state.monaco.projectPath;
+  await loadMonacoFiles();
+};
+
+// Create new file
+window.createNewFile = async function() {
+  const currentPath = state.monaco.currentPath || state.monaco.projectPath;
+  const fileName = prompt('Enter file name:', 'untitled.js');
+
+  if (!fileName) return;
+
+  const fullPath = fileName.startsWith('/')
+    ? fileName
+    : `${currentPath}/${fileName}`;
+
   try {
-    await API.openTerminal(taskId, task.project_path);
-    showToast('Terminal opened!', 'success');
+    await API.createFile(fullPath, '');
+    showToast('File created!', 'success');
+    await loadMonacoFiles();
+    // Open the new file
+    await openMonacoFile(fullPath);
   } catch (err) {
-    showToast(err.toString(), 'error');
+    showToast(err.toString(), 'danger');
+  }
+};
+
+// Create new folder
+window.createNewFolder = async function() {
+  const currentPath = state.monaco.currentPath || state.monaco.projectPath;
+  const folderName = prompt('Enter folder name:', 'new-folder');
+
+  if (!folderName) return;
+
+  const fullPath = folderName.startsWith('/')
+    ? folderName
+    : `${currentPath}/${folderName}`;
+
+  try {
+    await API.createFolder(fullPath);
+    showToast('Folder created!', 'success');
+    await loadMonacoFiles();
+  } catch (err) {
+    showToast(err.toString(), 'danger');
+  }
+};
+
+window.openMonacoFile = async function(filePath) {
+  try {
+    // Convert relative path to absolute path
+    const absolutePath = filePath.startsWith('/')
+      ? filePath
+      : `${state.monaco.projectPath}/${filePath}`;
+    const result = await API.readFile(absolutePath);
+    state.monaco.currentFile = absolutePath;
+
+    if (state.monaco.editor) {
+      const ext = filePath.split('.').pop();
+      const langMap = { js: 'javascript', ts: 'typescript', py: 'python', go: 'go', rs: 'rust', java: 'java', cpp: 'cpp', c: 'c', html: 'html', css: 'css', json: 'json', md: 'markdown' };
+      state.monaco.editor.setValue(result.content);
+      window.monaco.editor.setModelLanguage(state.monaco.editor.getModel(), langMap[ext] || 'plaintext');
+    }
+    renderMonacoFiles();
+  } catch (err) {
+    showToast(err.toString(), 'danger');
+  }
+};
+
+async function saveMonacoFile() {
+  if (!state.monaco.currentFile || !state.monaco.editor) return;
+  try {
+    const content = state.monaco.editor.getValue();
+    await API.writeFile(state.monaco.currentFile, content);
+    showToast('File saved!', 'success');
+  } catch (err) {
+    showToast(err.toString(), 'danger');
   }
 }
 
-async function openVSCode(taskId) {
-  const task = findTask(taskId);
-  if (!task) return;
-  try {
-    await API.openVSCode(task.project_path);
-    showToast('VS Code opened!', 'success');
-  } catch (err) {
-    showToast(err.toString(), 'error');
-  }
-}
+// Drag and drop
+function initDragDrop() {
+  const columns = state.currentBoard?.columns || [];
+  columns.forEach(col => {
+    const el = document.getElementById(col.id);
+    if (!el) return;
 
-// === Drag and Drop ===
+    // Remove existing sortable instance if any
+    if (el._sortable) {
+      el._sortable.destroy();
+    }
 
-function initSortable() {
-  ['todo', 'inprogress', 'done'].forEach(colId => {
-    new Sortable(el(colId), {
+    // Create new sortable instance
+    el._sortable = new Sortable(el, {
       group: 'board',
       animation: 150,
       ghostClass: 'dragging',
       onEnd: async (evt) => {
         const taskId = evt.item.dataset.taskId;
         const newStatus = evt.to.id;
-        await moveTask(taskId, newStatus);
+        try {
+          await API.moveTask(state.currentBoard.id, taskId, newStatus, null);
+          await selectBoard(state.currentBoard.id);
+        } catch (err) {
+          console.error('Move task error:', err);
+          showToast(err.toString(), 'danger');
+        }
       }
     });
   });
 }
 
-async function moveTask(taskId, newStatus) {
-  try {
-    await API.moveTask(currentBoard.id, taskId, newStatus, null);
-    await selectBoard(currentBoard.id);
-  } catch (err) {
-    showToast(err.toString(), 'error');
+// Attach all event listeners
+function attachEventListeners() {
+  // Board selector
+  const boardSelector = document.getElementById('boardSelector');
+  if (boardSelector) {
+    boardSelector.addEventListener('change', (e) => selectBoard(e.target.value));
   }
-}
 
-// === Event Listeners Setup ===
-
-function setupEventListeners() {
-  el('boardSelector').addEventListener('change', (e) => selectBoard(e.target.value));
-
-  el('createBoardBtn').addEventListener('click', () => openModal('boardModal'));
-
-  el('boardForm').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const name = el('boardName').value.trim();
-    if (name) createBoard(name);
-  });
-
-  // Manage projects button
-  el('manageProjectsBtn').addEventListener('click', () => {
-    if (!currentBoard) {
-      showToast('Select a board first', 'warning');
-      return;
-    }
-    loadProjects();
-    openModal('projectsModal');
-  });
-
-  // Add project from list button
-  el('addProjectFromListBtn').addEventListener('click', () => {
-    el('projectForm').reset();
-    el('editProjectId').value = '';
-    el('projectModalTitle').textContent = 'Add Project';
-    loadQuickPaths();
-    closeModal('projectsModal');
-    openModal('projectModal');
-  });
-
-  // Add task buttons for each column
-  el('addTodoBtn').addEventListener('click', () => openAddTaskModal());
-  el('addProgressBtn').addEventListener('click', () => openAddTaskModal());
-  el('addTaskBtn').addEventListener('click', () => openAddTaskModal());
-
-  el('projectForm').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const editId = el('editProjectId').value;
-    const name = el('projectName').value.trim();
-    const path = el('projectPath').value.trim();
-
-    if (editId) {
-      updateProject(editId, name, path);
-    } else {
-      addProject(name, path);
-    }
-  });
-
-  // Folder browser button
-  el('browseFolderBtn').addEventListener('click', () => {
-    openFolderBrowser((path) => {
-      el('projectPath').value = path;
-      const folderName = path.split('/').filter(Boolean).pop() || '';
-      if (folderName && !el('projectName').value) {
-        el('projectName').value = folderName;
-      }
+  // Mobile menu toggle
+  const burger = document.getElementById('navbarBurger');
+  if (burger) {
+    burger.addEventListener('click', () => {
+      state.mobileMenuOpen = !state.mobileMenuOpen;
+      burger.classList.toggle('is-active', state.mobileMenuOpen);
+      const menu = document.getElementById('navbarMenu');
+      if (menu) menu.classList.toggle('is-active', state.mobileMenuOpen);
     });
+  }
+
+  // Board modal buttons
+  document.getElementById('btnCreateBoard')?.addEventListener('click', createBoard);
+  document.getElementById('openBoardModal')?.addEventListener('click', () => {
+    document.getElementById('newBoardName').value = '';
+    openModal('modal-board');
+  });
+  document.getElementById('editBoardBtn')?.addEventListener('click', openEditBoardModal);
+  document.getElementById('btnSaveBoardEdit')?.addEventListener('click', saveBoardEdit);
+
+  // Projects modal buttons
+  document.getElementById('openProjectsModal')?.addEventListener('click', () => {
+    renderProjectsModal();
+    openModal('modal-projects');
   });
 
-  // Folder browser controls
-  el('folderUpBtn').addEventListener('click', () => {
-    const parent = currentFolderPath.split('/').slice(0, -1).join('/') || '/';
-    loadFolder(parent);
+  // Project modal buttons
+  document.getElementById('openProjectModal')?.addEventListener('click', () => {
+    clearProjectForm();
+    openModal('modal-project');
+    closeModal('modal-projects');
   });
+  document.getElementById('btnSaveProject')?.addEventListener('click', saveProject);
 
-  el('folderHomeBtn').addEventListener('click', () => {
-    loadFolder(systemInfo.home || '/home');
-  });
+  // Columns modal buttons
+  document.getElementById('btnAddColumn')?.addEventListener('click', window.addColumn);
+  document.getElementById('btnSaveColumns')?.addEventListener('click', saveColumns);
 
-  el('folderSelectBtn').addEventListener('click', () => {
-    if (folderCallback && selectedFolderPath) {
-      folderCallback(selectedFolderPath);
-      folderCallback = null;
-      closeModal('folderModal');
-    } else if (folderCallback && currentFolderPath) {
-      folderCallback(currentFolderPath);
-      folderCallback = null;
-      closeModal('folderModal');
-    }
-  });
+  // Live folder validation
+  const projectPathInput = document.getElementById('projectPath');
+  if (projectPathInput) {
+    projectPathInput.addEventListener('input', validateProjectPath);
+    projectPathInput.addEventListener('blur', validateProjectPath);
+  }
 
-  // Folder search with debouncing
-  let searchTimeout;
-  el('folderSearchInput').addEventListener('input', (e) => {
-    const search = e.target.value.trim();
-    clearTimeout(searchTimeout);
-    searchTimeout = setTimeout(() => {
-      renderFolderList(allDirectories, search);
-    }, 150);
-  });
+  // Task modal buttons
+  document.getElementById('openTaskModal')?.addEventListener('click', openAddTaskModal);
+  document.getElementById('btnSaveTask')?.addEventListener('click', saveTask);
 
-  el('folderSearchInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      e.target.value = '';
-      renderFolderList(allDirectories);
-      e.stopPropagation();
-    }
-  });
+  // Monaco modal buttons
+  document.getElementById('btnSaveMonaco')?.addEventListener('click', saveMonacoFile);
 
-  el('taskForm').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const editId = el('editTaskId').value;
-    const projectId = el('taskProject').value;
-    const title = el('taskTitle').value.trim();
-    const description = el('taskDescription').value.trim();
-
-    if (!projectId) {
-      showToast('Select a project', 'warning');
-      return;
-    }
-
-    if (editId) {
-      updateTask(editId, projectId, title, description);
-    } else {
-      addTask(projectId, title, description);
-    }
-  });
-
-  // Close modals
-  document.querySelectorAll('.close-modal').forEach(btn => {
+  // Close modal buttons
+  document.querySelectorAll('[data-close]').forEach(btn => {
     btn.addEventListener('click', () => {
-      const modal = btn.closest('dialog');
-      if (modal) closeModal(modal.id);
+      const modalId = btn.dataset.close;
+      closeModal(modalId);
     });
   });
 
-  // Keyboard shortcuts
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  // Close modal on background click
+  document.querySelectorAll('.modal').forEach(modal => {
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) {
+        modal.classList.remove('is-active');
+      }
+    });
+  });
+}
+
+function attachTaskButtonListeners() {
+  // Task buttons are handled via onclick attributes in HTML
+}
+
+// Mobile menu
+function toggleMobileMenu() {
+  state.mobileMenuOpen = !state.mobileMenuOpen;
+  const burger = document.getElementById('navbarBurger');
+  const menu = document.getElementById('navbarMenu');
+  if (burger) burger.classList.toggle('is-active', state.mobileMenuOpen);
+  if (menu) menu.classList.toggle('is-active', state.mobileMenuOpen);
+}
+
+// Initialization
+async function init() {
+  try {
+    state.systemInfo = await API.getSystemInfo();
+  } catch (err) {
+    console.log('Using default system info');
+  }
+
+  await loadBoards();
+  attachEventListeners();
+  console.log('TruthBoard initialized successfully');
+}
+
+// Start when DOM and API are ready
+function waitForDependencies() {
+  if (typeof API !== 'undefined') {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', init);
+    } else {
+      init();
     }
-  });
-}
-
-function openAddTaskModal() {
-  if (!currentBoard) {
-    showToast('Select a board first', 'warning');
-    return;
-  }
-  if (!currentBoard.projects?.length) {
-    showToast('No projects found. Please add a project first.', 'warning');
-    // Open the projects modal to add a project
-    loadProjects();
-    openModal('projectsModal');
-    return;
-  }
-  el('taskForm').reset();
-  el('editTaskId').value = '';
-  el('taskModalTitle').textContent = 'Add Task';
-  updateTaskProjectSelector();
-  openModal('taskModal');
-}
-
-// === Init ===
-
-// Wait for DOM to be ready first
-document.addEventListener('DOMContentLoaded', async () => {
-  console.log('DOM Content Loaded');
-  // Setup event listeners first
-  setupEventListeners();
-
-  // Then wait for Tauri to be ready
-  if (window.__TAURI_INVOKE__) {
-    await loadSystemInfo();
-    initSortable();
-    loadBoards();
   } else {
-    // Wait for tauri-ready event
-    window.addEventListener('tauri-ready', async () => {
-      await loadSystemInfo();
-      initSortable();
-      loadBoards();
-    });
+    setTimeout(waitForDependencies, 10);
   }
-});
+}
+
+waitForDependencies();

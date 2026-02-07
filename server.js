@@ -30,17 +30,51 @@ app.use(express.static('public'));
 // Data Management
 // ============================================
 
+const DEFAULT_AI_CONFIG = {
+  autoStart: true,
+  executor: 'CLAUDE_CODE',
+  shellOnly: false
+};
+
 function loadBoards() {
   try {
     const content = fs.readFileSync(BOARDS_FILE, 'utf-8');
     const boards = JSON.parse(content);
-    // Add session status to each task
+    // Add session status to each task and migrate aiAgent if missing
     boards.forEach(board => {
       board.projects.forEach(project => {
         project.tasks.forEach(task => {
           task.sessionRunning = isSessionRunning(task.id);
+          // Migrate: add aiAgent if missing
+          if (!task.aiAgent) {
+            task.aiAgent = { ...DEFAULT_AI_CONFIG };
+          }
         });
       });
+
+      // Migrate columns from old string format to new object format
+      if (board.columns && board.columns.length > 0 && typeof board.columns[0] === 'string') {
+        const defaultColors = {
+          'todo': 'antiquewhite',
+          'inprogress': 'aqua',
+          'review': 'lightyellow',
+          'done': 'darkseagreen'
+        };
+        board.columns = board.columns.map(colId => ({
+          id: colId,
+          name: colId.charAt(0).toUpperCase() + colId.slice(1).replace(/([A-Z])/g, ' $1'),
+          color: defaultColors[colId] || 'lightgray'
+        }));
+      }
+
+      // Ensure columns exist on all boards
+      if (!board.columns || board.columns.length === 0) {
+        board.columns = [
+          { id: 'todo', name: 'To Do', color: 'antiquewhite' },
+          { id: 'inprogress', name: 'In Progress', color: 'aqua' },
+          { id: 'done', name: 'Done', color: 'darkseagreen' }
+        ];
+      }
     });
     return boards;
   } catch (e) {
@@ -157,7 +191,11 @@ app.post('/api/boards', (req, res) => {
     id: `board-${Date.now()}`,
     name,
     description: description || '',
-    columns: ['todo', 'inprogress', 'review', 'done'],
+    columns: [
+      { id: 'todo', name: 'To Do', color: 'antiquewhite' },
+      { id: 'inprogress', name: 'In Progress', color: 'aqua' },
+      { id: 'done', name: 'Done', color: 'darkseagreen' }
+    ],
     projects: [],
     createdAt: new Date().toISOString()
   };
@@ -170,7 +208,7 @@ app.post('/api/boards', (req, res) => {
 
 app.put('/api/boards/:id', (req, res) => {
   const { id } = req.params;
-  const { name, description } = req.body;
+  const { name, description, columns } = req.body;
 
   const boards = loadBoards();
   const board = boards.find(b => b.id === id);
@@ -181,6 +219,7 @@ app.put('/api/boards/:id', (req, res) => {
 
   if (name) board.name = name;
   if (description !== undefined) board.description = description;
+  if (columns) board.columns = columns;
 
   saveBoards(boards);
   res.json(board);
@@ -324,11 +363,12 @@ app.post('/api/boards/:boardId/projects/:projectId/tasks', (req, res) => {
     id: `task-${Date.now()}`,
     title,
     description: description || '',
-    status: 'todo',
+    status: board.columns && board.columns.length > 0 ? board.columns[0].id : 'todo',
     projectId,
     projectName: project.name,
     projectPath: project.path,
     sessionRunning: false,
+    aiAgent: req.body.aiAgent || { autoStart: true, executor: 'CLAUDE_CODE', shellOnly: false },
     createdAt: new Date().toISOString()
   };
 
@@ -362,6 +402,7 @@ app.put('/api/boards/:boardId/projects/:projectId/tasks/:taskId', (req, res) => 
   if (title) task.title = title;
   if (description !== undefined) task.description = description;
   if (status) task.status = status;
+  if (req.body.aiAgent !== undefined) task.aiAgent = req.body.aiAgent;
 
   saveBoards(boards);
   res.json(task);
@@ -446,7 +487,7 @@ app.post('/api/boards/:boardId/tasks/:taskId/move', (req, res) => {
 // Session Management
 // ============================================
 
-function startSession(taskId, projectPath) {
+function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', taskDescription = '') {
   const sessionName = `truthboard-${taskId}`;
 
   // Validate path
@@ -464,11 +505,60 @@ function startSession(taskId, projectPath) {
       { stdio: 'ignore' }
     );
 
-    // Start Claude Code
-    execSync(
-      `tmux send-keys -t "${sessionName}" "claude" Enter`,
-      { stdio: 'ignore' }
-    );
+    // Check AI config - if shellOnly is true, don't start any AI
+    // If autoStart is true and not shellOnly, start the configured AI
+    if (!aiAgentConfig.shellOnly && aiAgentConfig.autoStart) {
+      const executor = aiAgentConfig.executor || 'CLAUDE_CODE';
+      let cmd = 'claude'; // default
+
+      // Map executor to command
+      const executorCommands = {
+        'CLAUDE_CODE': 'claude',
+        'AMP': 'amp',
+        'GEMINI': 'gemini',
+        'CODEX': 'codex',
+        'OPENCODE': 'opencode',
+        'CURSOR_AGENT': 'cursor-agent',
+        'QWEN_CODE': 'qwencode',
+        'COPILOT': 'copilot',
+        'DROID': 'droid'
+      };
+
+      cmd = executorCommands[executor] || aiAgentConfig.customCommand || 'claude';
+
+      // Start the AI agent
+      execSync(
+        `tmux send-keys -t "${sessionName}" "${cmd}" Enter`,
+        { stdio: 'ignore' }
+      );
+
+      // Wait a moment for the agent to start
+      setTimeout(() => {
+        // Send task title and description to the terminal
+        if (taskTitle || taskDescription) {
+          const taskPrompt = taskDescription
+            ? `Task: ${taskTitle}\n\nDescription: ${taskDescription}`
+            : `Task: ${taskTitle}`;
+
+          // Escape the prompt for shell
+          const escapedPrompt = taskPrompt
+            .replace(/\\/g, '\\\\')
+            .replace(/"/g, '\\"')
+            .replace(/\$/g, '\\$')
+            .replace(/`/g, '\\`');
+
+          try {
+            execSync(
+              `tmux send-keys -t "${sessionName}" "${escapedPrompt}" Enter`,
+              { stdio: 'ignore' }
+            );
+          } catch (e) {
+            // Ignore errors sending the prompt
+            console.error('Failed to send task prompt:', e.message);
+          }
+        }
+      }, 1500); // Wait 1.5 seconds for agent to start
+    }
 
     return { success: true, sessionName };
   } catch (e) {
@@ -487,14 +577,14 @@ function stopSession(taskId) {
 }
 
 app.post('/api/sessions/start', (req, res) => {
-  const { taskId, projectPath } = req.body;
+  const { taskId, projectPath, aiAgent, taskTitle, taskDescription } = req.body;
 
   if (!taskId || !projectPath) {
     return res.status(400).json({ error: 'taskId and projectPath are required' });
   }
 
   try {
-    const result = startSession(taskId, projectPath);
+    const result = startSession(taskId, projectPath, aiAgent, taskTitle, taskDescription);
 
     // Update task status in data
     const boards = loadBoards();
@@ -575,13 +665,25 @@ app.post('/api/terminal/attach', (req, res) => {
         args = ['-e', 'tell application "Terminal"', '-e', 'do script "' + attachCommand + '"', '-e', 'activate', '-e', 'end tell'];
       }
     } else if (platform === 'linux') {
-      // Linux - try common terminals
-      const terminals = ['gnome-terminal', 'konsole', 'xfce4-terminal', 'xterm'];
+      // Linux - try common terminals with proper arguments
+      const terminals = [
+        { cmd: 'gnome-terminal', args: ['--', 'sh', '-c', attachCommand + '; exec sh'] },
+        { cmd: 'konsole', args: ['--', 'sh', '-c', attachCommand] },
+        { cmd: 'xfce4-terminal', args: ['-e', 'sh', '-c', attachCommand] },
+        { cmd: 'xterm', args: ['-e', 'sh', '-c', attachCommand] },
+        { cmd: 'tilix', args: ['-e', 'sh', '-c', attachCommand] },
+        { cmd: 'kitty', args: ['sh', '-c', attachCommand] },
+        { cmd: 'alacritty', args: ['-e', 'sh', '-c', attachCommand] },
+        { cmd: 'terminator', args: ['-e', 'sh', '-c', attachCommand] },
+        { cmd: 'mate-terminal', args: ['-x', 'sh', '-c', attachCommand] },
+        { cmd: 'lxterminal', args: ['-e', 'sh', '-c', attachCommand] }
+      ];
+
       for (const term of terminals) {
         try {
-          execSync(`which ${term}`, { stdio: 'ignore' });
-          command = term;
-          args = ['--', 'sh', '-c', attachCommand];
+          execSync(`which ${term.cmd}`, { stdio: 'ignore' });
+          command = term.cmd;
+          args = term.args;
           break;
         } catch (e) {
           // Terminal not found, try next
@@ -599,11 +701,19 @@ app.post('/api/terminal/attach', (req, res) => {
       res.json({ success: true });
     } else {
       // Fallback: return the command for user to run manually
-      res.json({ success: false, command: attachCommand });
+      res.json({
+        success: false,
+        command: attachCommand,
+        error: 'No terminal emulator found. Supported: gnome-terminal, konsole, xfce4-terminal, xterm, tilix, kitty, alacritty, terminator, mate-terminal, lxterminal. Install one or run: ' + attachCommand
+      });
     }
   } catch (e) {
     // On any error, return the command
-    res.json({ success: false, command: attachCommand });
+    res.json({
+      success: false,
+      command: attachCommand,
+      error: e.message
+    });
   }
 });
 
@@ -694,6 +804,42 @@ app.get('/api/system/info', (req, res) => {
   });
 });
 
+// Validate folder path exists and get absolute path
+app.get('/api/folder/validate', (req, res) => {
+  const { path: targetPath } = req.query;
+
+  if (!targetPath) {
+    return res.status(400).json({ error: 'Path is required' });
+  }
+
+  try {
+    // Resolve to absolute path
+    const absolutePath = path.resolve(targetPath);
+    const exists = fs.existsSync(absolutePath);
+
+    if (exists) {
+      const stats = fs.statSync(absolutePath);
+      const isDirectory = stats.isDirectory();
+      res.json({
+        valid: true,
+        exists: true,
+        isDirectory,
+        absolutePath,
+        originalPath: targetPath
+      });
+    } else {
+      res.json({
+        valid: false,
+        exists: false,
+        absolutePath,
+        originalPath: targetPath
+      });
+    }
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // Get list of subdirectories in a given path
 app.get('/api/folder/list', (req, res) => {
   const { path: targetPath } = req.query;
@@ -712,7 +858,7 @@ app.get('/api/folder/list', (req, res) => {
       .filter(entry => entry.isDirectory())
       .map(entry => ({
         name: entry.name,
-        fullPath: path.join(targetPath, entry.name)
+        full_path: path.join(targetPath, entry.name)
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
 
@@ -726,6 +872,181 @@ app.get('/api/folder/list', (req, res) => {
       directories,
       isRoot
     });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ============================================
+// File Operations for Monaco Editor
+// ============================================
+
+app.get('/api/files/read', (req, res) => {
+  const { path: filePath } = req.query;
+
+  if (!filePath) {
+    return res.status(400).json({ error: 'Path is required' });
+  }
+
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json({ error: 'File not found' });
+  }
+
+  try {
+    const stats = fs.statSync(filePath);
+    if (stats.isDirectory()) {
+      return res.status(400).json({ error: 'Path is a directory, not a file' });
+    }
+
+    const content = fs.readFileSync(filePath, 'utf-8');
+    res.json({ content });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/files/write', (req, res) => {
+  const { path: filePath, content } = req.body;
+
+  if (!filePath || content === undefined) {
+    return res.status(400).json({ error: 'Path and content are required' });
+  }
+
+  try {
+    fs.writeFileSync(filePath, content, 'utf-8');
+    res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.get('/api/files/list', (req, res) => {
+  const { path: dirPath, recursive = 'true' } = req.query;
+
+  if (!dirPath) {
+    return res.status(400).json({ error: 'Path is required' });
+  }
+
+  if (!fs.existsSync(dirPath)) {
+    return res.status(404).json({ error: 'Path does not exist' });
+  }
+
+  try {
+    const stats = fs.statSync(dirPath);
+    if (!stats.isDirectory()) {
+      return res.status(400).json({ error: 'Path is not a directory' });
+    }
+
+    const files = [];
+    const shouldRecurse = recursive === 'true';
+
+    function scanDirectory(currentPath, relativePath = '') {
+      const entries = fs.readdirSync(currentPath, { withFileTypes: true });
+
+      for (const entry of entries) {
+        // Skip hidden files and node_modules
+        if (entry.name.startsWith('.') || entry.name === 'node_modules' || entry.name === '.git') {
+          continue;
+        }
+
+        const fullPath = path.join(currentPath, entry.name);
+        const entryStats = fs.statSync(fullPath);
+
+        files.push({
+          name: entry.name,
+          path: fullPath,
+          type: entry.isDirectory() ? 'directory' : 'file',
+          size: entryStats.size
+        });
+
+        // Recursively scan subdirectories if enabled
+        if (shouldRecurse && entry.isDirectory()) {
+          scanDirectory(fullPath, path.join(relativePath, entry.name));
+        }
+      }
+    }
+
+    scanDirectory(dirPath);
+
+    files.sort((a, b) => {
+      // Directories first, then files
+      if (a.type === 'directory' && b.type !== 'directory') return -1;
+      if (a.type !== 'directory' && b.type === 'directory') return 1;
+      return a.name.localeCompare(b.name);
+    });
+
+    res.json({ files });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Create new file
+app.post('/api/files/create', (req, res) => {
+  const { path: filePath, type = 'file', content = '' } = req.body;
+
+  if (!filePath) {
+    return res.status(400).json({ error: 'Path is required' });
+  }
+
+  try {
+    if (type === 'directory') {
+      fs.mkdirSync(filePath, { recursive: true });
+    } else {
+      // Create parent directories if they don't exist
+      const dir = path.dirname(filePath);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      // Create file with content
+      fs.writeFileSync(filePath, content || '', 'utf-8');
+    }
+    res.json({ success: true, path: filePath });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Delete file or directory
+app.delete('/api/files/delete', (req, res) => {
+  const { path: filePath } = req.body;
+
+  if (!filePath) {
+    return res.status(400).json({ error: 'Path is required' });
+  }
+
+  try {
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ error: 'File not found' });
+    }
+
+    const stats = fs.statSync(filePath);
+    if (stats.isDirectory()) {
+      fs.rmSync(filePath, { recursive: true, force: true });
+    } else {
+      fs.unlinkSync(filePath);
+    }
+    res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Rename file or directory
+app.post('/api/files/rename', (req, res) => {
+  const { oldPath, newPath } = req.body;
+
+  if (!oldPath || !newPath) {
+    return res.status(400).json({ error: 'Old path and new path are required' });
+  }
+
+  try {
+    if (!fs.existsSync(oldPath)) {
+      return res.status(404).json({ error: 'File not found' });
+    }
+
+    fs.renameSync(oldPath, newPath);
+    res.json({ success: true, path: newPath });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

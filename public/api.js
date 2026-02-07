@@ -1,0 +1,173 @@
+// TruthBoard API - Fetch-based client for web-only architecture
+const API = {
+  baseUrl: window.location.origin,
+
+  async request(endpoint, options = {}) {
+    const url = `${this.baseUrl}${endpoint}`;
+    const config = {
+      headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+      },
+      ...options
+    };
+
+    try {
+      const response = await fetch(url, config);
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || `HTTP ${response.status}`);
+      }
+
+      return data;
+    } catch (err) {
+      console.error('API error:', err);
+      throw err;
+    }
+  },
+
+  // Boards
+  getBoards() { return this.request('/api/boards'); },
+  getBoard(id) { return this.request(`/api/boards/${id}`); },
+  createBoard(name, description) {
+    return this.request('/api/boards', {
+      method: 'POST',
+      body: JSON.stringify({ name, description })
+    });
+  },
+  updateBoard(id, name, description, columns) {
+    return this.request(`/api/boards/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ name, description, columns })
+    });
+  },
+  deleteBoard(id) {
+    return this.request(`/api/boards/${id}`, { method: 'DELETE' });
+  },
+
+  // Projects
+  createProject(boardId, name, path) {
+    return this.request(`/api/boards/${boardId}/projects`, {
+      method: 'POST',
+      body: JSON.stringify({ name, path })
+    });
+  },
+  updateProject(boardId, projectId, name, path) {
+    return this.request(`/api/boards/${boardId}/projects/${projectId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ name, path })
+    });
+  },
+  deleteProject(boardId, projectId) {
+    return this.request(`/api/boards/${boardId}/projects/${projectId}`, { method: 'DELETE' });
+  },
+
+  // Tasks
+  createTask(boardId, projectId, title, description, aiAgent) {
+    return this.request(`/api/boards/${boardId}/projects/${projectId}/tasks`, {
+      method: 'POST',
+      body: JSON.stringify({ title, description, aiAgent })
+    });
+  },
+  updateTask(boardId, projectId, taskId, title, description, status, aiAgent) {
+    return this.request(`/api/boards/${boardId}/projects/${projectId}/tasks/${taskId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ title, description, status, aiAgent })
+    });
+  },
+  deleteTask(boardId, projectId, taskId) {
+    return this.request(`/api/boards/${boardId}/projects/${projectId}/tasks/${taskId}`, { method: 'DELETE' });
+  },
+  moveTask(boardId, taskId, status, projectId) {
+    return this.request(`/api/boards/${boardId}/tasks/${taskId}/move`, {
+      method: 'POST',
+      body: JSON.stringify({ status, projectId })
+    });
+  },
+
+  // Sessions
+  startSession(taskId, projectPath, aiAgent, taskTitle, taskDescription) {
+    return this.request('/api/sessions/start', {
+      method: 'POST',
+      body: JSON.stringify({ taskId, projectPath, aiAgent, taskTitle, taskDescription })
+    });
+  },
+  stopSession(taskId) {
+    return this.request('/api/sessions/stop', {
+      method: 'POST',
+      body: JSON.stringify({ taskId })
+    });
+  },
+  getSessionStatus(taskId) {
+    return this.request(`/api/sessions/${taskId}/status`);
+  },
+
+  // Terminal & Editor
+  openTerminal(taskId, projectPath) {
+    return this.request('/api/terminal/attach', {
+      method: 'POST',
+      body: JSON.stringify({ taskId, projectPath })
+    });
+  },
+  openVSCode(projectPath) {
+    return this.request('/api/vscode/open', {
+      method: 'POST',
+      body: JSON.stringify({ projectPath })
+    });
+  },
+
+  // File operations (for Monaco editor)
+  readFile(filePath) {
+    return this.request(`/api/files/read?path=${encodeURIComponent(filePath)}`);
+  },
+  writeFile(filePath, content) {
+    return this.request('/api/files/write', {
+      method: 'POST',
+      body: JSON.stringify({ path: filePath, content })
+    });
+  },
+  listFiles(dirPath) {
+    return this.request(`/api/files/list?path=${encodeURIComponent(dirPath)}`);
+  },
+  createFile(filePath, content) {
+    return this.request('/api/files/create', {
+      method: 'POST',
+      body: JSON.stringify({ path: filePath, type: 'file', content })
+    });
+  },
+  createFolder(dirPath) {
+    return this.request('/api/files/create', {
+      method: 'POST',
+      body: JSON.stringify({ path: dirPath, type: 'directory' })
+    });
+  },
+  deleteFile(filePath) {
+    return this.request('/api/files/delete', {
+      method: 'DELETE',
+      body: JSON.stringify({ path: filePath })
+    });
+  },
+  renameFile(oldPath, newPath) {
+    return this.request('/api/files/rename', {
+      method: 'POST',
+      body: JSON.stringify({ oldPath, newPath })
+    });
+  },
+
+  // System
+  getSystemInfo() {
+    return this.request('/api/system/info');
+  },
+  listDirectory(path) {
+    return this.request(`/api/folder/list?path=${encodeURIComponent(path)}`);
+  },
+  pickFolder() {
+    return this.request('/api/folder/pick');
+  },
+  validateFolder(path) {
+    return this.request(`/api/folder/validate?path=${encodeURIComponent(path)}`);
+  }
+};
+
+console.log('API loaded. Base URL:', API.baseUrl);
