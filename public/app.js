@@ -1491,13 +1491,10 @@ function openTaskDetailModal(taskId) {
   // Render attachments
   renderTaskDetailAttachments(task.attachments || []);
 
-  // Update Edit Code button with current task ID
+  // Update Edit Code button with current task ID - set onclick attribute directly
   const editCodeBtn = document.getElementById('btnEditCodeFromLogs');
   if (editCodeBtn) {
-    editCodeBtn.onclick = (e) => {
-      e.stopPropagation();
-      handleTaskAction(taskId, 'edit');
-    };
+    editCodeBtn.setAttribute('onclick', `event.stopPropagation(); handleTaskAction('${taskId}', 'edit')`);
   }
 
   // Reset to details tab
