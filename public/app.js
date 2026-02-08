@@ -983,7 +983,6 @@ window.switchTaskDetailTab = switchTaskDetailTab;
 window.refreshTaskLogs = refreshTaskLogs;
 window.openTaskDetailModal = openTaskDetailModal;
 window.openTaskTerminalLogs = openTaskTerminalLogs;
-window.editCodeFromLogs = editCodeFromLogs;
 
 // Open task detail modal and switch to terminal logs tab
 async function openTaskTerminalLogs(taskId) {
@@ -1491,6 +1490,15 @@ function openTaskDetailModal(taskId) {
 
   // Render attachments
   renderTaskDetailAttachments(task.attachments || []);
+
+  // Update Edit Code button with current task ID
+  const editCodeBtn = document.getElementById('btnEditCodeFromLogs');
+  if (editCodeBtn) {
+    editCodeBtn.onclick = (e) => {
+      e.stopPropagation();
+      handleTaskAction(taskId, 'edit');
+    };
+  }
 
   // Reset to details tab
   switchTaskDetailTab('details');
@@ -2789,30 +2797,6 @@ async function openMonacoTerminal() {
   }
 }
 
-// Edit code from terminal logs view
-async function editCodeFromLogs() {
-  console.log('[EDIT CODE FROM LOGS] Function called');
-  console.log('[EDIT CODE FROM LOGS] state.taskDetail.taskId:', state.taskDetail.taskId);
-
-  if (!state.taskDetail.taskId) {
-    showToast('No task selected', 'warning');
-    return;
-  }
-  // Store task ID before closing modal
-  const taskId = state.taskDetail.taskId;
-  console.log('[EDIT CODE FROM LOGS] Closing modal and opening Monaco for task:', taskId);
-
-  // Close task detail modal
-  closeModal('modal-task-detail');
-
-  // Wait for modal to close properly, then open Monaco
-  await new Promise(resolve => setTimeout(resolve, 200));
-
-  console.log('[EDIT CODE FROM LOGS] Now opening Monaco...');
-  // Open Monaco editor
-  openMonaco(taskId);
-}
-
 // Open terminal logs view from Monaco editor
 function openMonacoLogs() {
   if (!state.monaco.taskId) {
@@ -3148,7 +3132,6 @@ function attachEventListeners() {
 
   // Task detail modal buttons
   document.getElementById('btnRefreshTaskLogs')?.addEventListener('click', refreshTaskLogs);
-  document.getElementById('btnEditCodeFromLogs')?.addEventListener('click', editCodeFromLogs);
   document.getElementById('btnInterruptTerminal')?.addEventListener('click', interruptTerminal);
   document.getElementById('btnPasteTerminal')?.addEventListener('click', pasteToTerminal);
 
