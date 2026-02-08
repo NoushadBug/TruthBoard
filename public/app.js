@@ -1809,6 +1809,16 @@ async function loadMonaco() {
           resolve();
         }
       }, 50);
+
+      // Add timeout to prevent memory leak if loading never completes
+      setTimeout(() => {
+        clearInterval(checkInterval);
+        if (!state.monaco.loaded) {
+          console.error('[MONACO] Loading timeout - forcing resolve');
+          state.monaco.loading = false;
+          resolve();
+        }
+      }, 30000); // 30 second timeout
     });
   }
 
@@ -3153,4 +3163,79 @@ document.addEventListener('keydown', async (e) => {
   }
 });
 
-setInterval(pollSessionStatuses, 1000);
+// Store interval reference for cleanup
+state.sessionPollInterval = setInterval(pollSessionStatuses, 1000);
+
+// Clean up intervals on page unload to prevent memory leaks
+window.addEventListener('beforeunload', () => {
+  // Clear session polling interval
+  if (state.sessionPollInterval) {
+    clearInterval(state.sessionPollInterval);
+    state.sessionPollInterval = null;
+  }
+
+  // Clear task detail update interval
+  if (state.taskDetail.updateInterval) {
+    clearInterval(state.taskDetail.updateInterval);
+    state.taskDetail.updateInterval = null;
+  }
+
+  // Clear live server polling interval
+  if (state.monaco.liveServerInterval) {
+    clearInterval(state.monaco.liveServerInterval);
+    state.monaco.liveServerInterval = null;
+  }
+
+  // Close WebSocket connection
+  if (state.xterm.ws) {
+    try {
+      state.xterm.ws.close();
+    } catch (e) {
+      // Ignore errors during cleanup
+    }
+    state.xterm.ws = null;
+  }
+
+  // Dispose xterm terminal
+  if (state.xterm.terminal) {
+    try {
+      state.xterm.terminal.dispose();
+    } catch (e) {
+      // Ignore errors during cleanup
+    }
+    state.xterm.terminal = null;
+  }
+
+  // Dispose Monaco editor
+  if (state.monaco.editor) {
+    try {
+      state.monaco.editor.dispose();
+    } catch (e) {
+      // Ignore errors during cleanup
+    }
+    state.monaco.editor = null;
+  }
+});
+
+// Clean up intervals on visibility change (when tab is hidden)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    // Page is hidden, pause polling to save resources
+    if (state.sessionPollInterval) {
+      clearInterval(state.sessionPollInterval);
+      state.sessionPollInterval = null;
+    }
+    if (state.monaco.liveServerInterval) {
+      clearInterval(state.monaco.liveServerInterval);
+      state.monaco.liveServerInterval = null;
+    }
+  } else {
+    // Page is visible again, resume polling
+    if (!state.sessionPollInterval) {
+      state.sessionPollInterval = setInterval(pollSessionStatuses, 1000);
+    }
+    if (state.monaco.liveServerRunning && !state.monaco.liveServerInterval) {
+      state.monaco.liveServerInterval = setInterval(checkLiveServerStatus, 5000);
+    }
+  }
+});
