@@ -2509,7 +2509,15 @@ function initDragDrop() {
 
         try {
           // Get all task IDs in the target column in their new order
-          const columnTasks = Array.from(evt.to.children).map(child => child.dataset.taskId);
+          // Use querySelectorAll to ensure we get all task cards as elements
+          const taskCards = evt.to.querySelectorAll('.task-card');
+          const columnTasks = Array.from(taskCards).map(card => card.dataset.taskId).filter(id => id);
+
+          // Verify we have all the expected tasks
+          if (columnTasks.length === 0 || !columnTasks.includes(taskId)) {
+            debugError('Invalid column order detected', { columnTasks, taskId });
+            return;
+          }
 
           // Move task to new column/reorder with full column order
           await API.moveTask(state.currentBoard.id, taskId, newStatus, null, columnTasks);

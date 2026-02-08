@@ -611,10 +611,30 @@ app.post('/api/boards/:boardId/tasks/:taskId/move', (req, res) => {
       });
     });
 
+    // Verify all tasks in columnOrder exist in taskMap
+    const missingTasks = columnOrder.filter(tid => !taskMap.has(tid));
+    if (missingTasks.length > 0) {
+      console.error('[MOVE] Missing tasks in taskMap:', missingTasks);
+      return res.status(400).json({ error: 'Some tasks not found in column' });
+    }
+
+    // Store removed tasks for safety
+    const removedTasks = [];
+
     // Remove all tasks with this status from their projects
     board.projects.forEach(proj => {
+      const toRemove = proj.tasks.filter(t => t.status === status);
+      removedTasks.push(...toRemove);
       proj.tasks = proj.tasks.filter(t => t.status !== status);
     });
+
+    // Verify all tasks were removed
+    if (removedTasks.length !== taskMap.size) {
+      console.error('[MOVE] Task count mismatch:', {
+        removed: removedTasks.length,
+        expected: taskMap.size
+      });
+    }
 
     // Add them back in the new order, to their original projects
     columnOrder.forEach(tid => {
