@@ -165,6 +165,7 @@
   color: var(--text-primary);
   font-size: 1.25rem;
   margin-left: 0.5rem;
+  margin-bottom: 0.5em !important;
 }
 
 .theme-toggle:hover {
@@ -436,6 +437,10 @@ body::before {
   gap: 0.5rem;
   border-bottom: 1px solid var(--border-black);
   animation: pulse-bg 2s infinite;
+}
+
+[data-theme="dark"] .waiting-indicator {
+  color: #1a1a1a;
 }
 
 @keyframes pulse-bg {
