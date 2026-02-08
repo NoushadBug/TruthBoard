@@ -1,6 +1,11 @@
 /* TruthBoard - Neobrutalism Styles */
 /* Extracted from index.html for better caching and performance */
 
+/* ============================================
+   DARK/LIGHT THEME SYSTEM
+   ============================================ */
+
+/* Default (Light Theme) */
 :root {
   /* Neobrutalism Color Palette */
   --neo-yellow: #FFDE59;
@@ -18,6 +23,9 @@
 
   --bg-primary: #F0F0F0;
   --bg-card: #FFFFFF;
+  --bg-modal: #FFFFFF;
+  --bg-input: #eefff2;
+  --bg-navbar: #FFFFFF;
 
   --border-black: #000000;
   --border-width: 3px;
@@ -25,6 +33,169 @@
 
   --text-primary: #1a1a1a;
   --text-secondary: #4a4a4a;
+  --text-muted: #888888;
+
+  /* Gradient backgrounds */
+  --gradient-bg-1: rgba(195, 179, 250, 0.47);
+  --gradient-bg-2: rgba(155, 255, 194, 0.52);
+
+  /* Grid overlay */
+  --grid-line-opacity: 0.12;
+  --gradient-overlay-1: rgba(200, 200, 200, 0.4);
+  --gradient-overlay-2: rgba(180, 180, 180, 0.3);
+  --gradient-overlay-3: rgba(160, 160, 160, 0.2);
+
+  /* Specialized backgrounds */
+  --column-bg-todo: #FFE5E5;
+  --column-bg-inprogress: #E5F5FF;
+  --column-bg-done: #E8FFE8;
+  --kanban-column-bg: antiquewhite;
+
+  /* Modal backgrounds */
+  --modal-head-bg: #efe8ff;
+  --modal-input-bg: #eefff2;
+
+  /* Code editor */
+  --monaco-bg: #1e1e1e;
+  --monaco-file-browser-bg: #707070;
+  --monaco-file-browser-text: #ffffff;
+
+  /* Terminal */
+  --terminal-bg: #1e1e1e;
+  --terminal-text: #d4d4d4;
+  --terminal-scrollbar-track: #1e1e1e;
+  --terminal-scrollbar-thumb: #555;
+  --terminal-scrollbar-thumb-hover: #777;
+
+  /* Toast colors */
+  --toast-info-bg: var(--neo-blue);
+  --toast-success-bg: #6B8E6B;
+  --toast-warning-bg: #D4A574;
+  --toast-danger-bg: var(--neo-red);
+
+  /* Checkbox accent */
+  --checkbox-accent: var(--neo-purple);
+}
+
+/* Dark Theme */
+[data-theme="dark"] {
+  /* Neobrutalism Color Palette - adjusted for dark mode */
+  --neo-yellow: #FFD700;
+  --neo-pink: #FF5C8D;
+  --neo-blue: #4DB8D0;
+  --neo-green: #7BC918;
+  --neo-purple: #9B4DFF;
+  --neo-orange: #FF7A2F;
+  --neo-red: #FF3A47;
+
+  /* Ash/Gray tones - adjusted for dark mode */
+  --ash-light: #3a3a3a;
+  --ash-medium: #4a4a4a;
+  --ash-dark: #5a5a5a;
+
+  --bg-primary: #1a1a1a;
+  --bg-card: #2a2a2a;
+  --bg-modal: #2a2a2a;
+  --bg-input: #3a3a3a;
+  --bg-navbar: #2a2a2a;
+
+  --border-black: #FFFFFF;
+  --border-width: 3px;
+  --shadow-offset: 4px;
+
+  --text-primary: #f0f0f0;
+  --text-secondary: #c0c0c0;
+  --text-muted: #888888;
+
+  /* Gradient backgrounds - dark mode */
+  --gradient-bg-1: rgba(75, 70, 120, 0.47);
+  --gradient-bg-2: rgba(50, 100, 70, 0.52);
+
+  /* Grid overlay - dark mode */
+  --grid-line-opacity: 0.08;
+  --gradient-overlay-1: rgba(80, 80, 80, 0.4);
+  --gradient-overlay-2: rgba(70, 70, 70, 0.3);
+  --gradient-overlay-3: rgba(60, 60, 60, 0.2);
+
+  /* Specialized backgrounds - dark mode */
+  --column-bg-todo: #4a2020;
+  --column-bg-inprogress: #203040;
+  --column-bg-done: #203a20;
+  --kanban-column-bg: #3a3a2a;
+
+  /* Modal backgrounds - dark mode */
+  --modal-head-bg: #3a2a4a;
+  --modal-input-bg: #2a3a2a;
+
+  /* Code editor - same in both themes */
+  --monaco-bg: #1e1e1e;
+  --monaco-file-browser-bg: #707070;
+  --monaco-file-browser-text: #ffffff;
+
+  /* Terminal - same in both themes */
+  --terminal-bg: #1e1e1e;
+  --terminal-text: #d4d4d4;
+  --terminal-scrollbar-track: #1e1e1e;
+  --terminal-scrollbar-thumb: #555;
+  --terminal-scrollbar-thumb-hover: #777;
+
+  /* Toast colors - adjusted for dark mode */
+  --toast-info-bg: #3a8090;
+  --toast-success-bg: #4a7a4a;
+  --toast-warning-bg: #9a7a4a;
+  --toast-danger-bg: #a03a40;
+
+  /* Checkbox accent */
+  --checkbox-accent: var(--neo-purple);
+}
+
+/* Theme Toggle Button */
+.theme-toggle {
+  background: var(--bg-card);
+  border: var(--border-width) solid var(--border-black);
+  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  box-shadow: 2px 2px 0px var(--border-black);
+  color: var(--text-primary);
+  font-size: 1.25rem;
+  margin-left: 0.5rem;
+}
+
+.theme-toggle:hover {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0px var(--border-black);
+}
+
+.theme-toggle:active {
+  transform: translate(var(--shadow-offset), var(--shadow-offset));
+  box-shadow: none;
+}
+
+.theme-toggle .sun-icon,
+.theme-toggle .moon-icon {
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.theme-toggle .sun-icon {
+  display: block;
+}
+
+.theme-toggle .moon-icon {
+  display: none;
+}
+
+[data-theme="dark"] .theme-toggle .sun-icon {
+  display: none;
+}
+
+[data-theme="dark"] .theme-toggle .moon-icon {
+  display: block;
 }
 
 * {
@@ -44,9 +215,10 @@
 
 html,
 body {
-  background: linear-gradient(135deg, #c3b3fa78, #9bffc285);
+  background: linear-gradient(135deg, var(--gradient-bg-1), var(--gradient-bg-2));
   color: var(--text-primary);
   min-height: 100vh;
+  transition: background 0.3s ease, color 0.3s ease;
 }
 
 /* Graph-styled gradient ash background */
@@ -59,12 +231,12 @@ body::before {
   height: 100%;
   background-image:
     /* Grid lines pattern */
-    linear-gradient(rgba(0, 0, 0, 0.12) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0, 0, 0, 0.12) 1px, transparent 1px),
+    linear-gradient(rgba(0, 0, 0, var(--grid-line-opacity)) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 0, 0, var(--grid-line-opacity)) 1px, transparent 1px),
     /* Ash gradient overlay */
-    radial-gradient(ellipse at 20% 30%, rgba(200, 200, 200, 0.4) 0%, transparent 50%),
-    radial-gradient(ellipse at 80% 70%, rgba(180, 180, 180, 0.3) 0%, transparent 50%),
-    radial-gradient(ellipse at 50% 50%, rgba(160, 160, 160, 0.2) 0%, transparent 60%);
+    radial-gradient(ellipse at 20% 30%, var(--gradient-overlay-1) 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 70%, var(--gradient-overlay-2) 0%, transparent 50%),
+    radial-gradient(ellipse at 50% 50%, var(--gradient-overlay-3) 0%, transparent 60%);
   background-size: 40px 40px, 40px 40px, 100% 100%, 100% 100%, 100% 100%;
   opacity: 1;
   pointer-events: none;
@@ -73,10 +245,11 @@ body::before {
 
 /* Navbar */
 .navbar {
-  background: #FFFFFF;
+  background: var(--bg-navbar);
   border-bottom: var(--border-width) solid var(--border-black);
   box-shadow: 2px 2px 0px var(--border-black);
   padding: 0.75rem 1.5rem;
+  transition: background 0.3s ease;
 }
 
 .navbar-brand .navbar-item {
@@ -170,11 +343,12 @@ body::before {
 .input,
 .textarea,
 .select select {
-  background: #eefff2;
+  background: var(--bg-input);
   border: var(--border-width) solid var(--border-black);
   color: var(--text-primary);
   border-radius: 0;
   box-shadow: 2px 2px 0px rgb(0 0 0 / 41%);
+  transition: background 0.3s ease, color 0.3s ease;
 }
 
 .input:focus,
@@ -534,15 +708,15 @@ kbd {
 
 /* Different colors for each column */
 .column-header.todo {
-  background: #FFE5E5;
+  background: var(--column-bg-todo);
 }
 
 .column-header.inprogress {
-  background: #E5F5FF;
+  background: var(--column-bg-inprogress);
 }
 
 .column-header.done {
-  background: #E8FFE8;
+  background: var(--column-bg-done);
 }
 
 .column-header .count {
@@ -556,17 +730,19 @@ kbd {
 
 /* Column content area */
 .column .content {
-  background: antiquewhite;
+  background: var(--kanban-column-bg);
   min-height: 200px;
   padding: 1rem;
   border-radius: 0 0 8px 8px;
+  transition: background 0.3s ease;
 }
 
 .kanban-column {
-  background: antiquewhite;
+  background: var(--kanban-column-bg);
   border-radius: 8px;
   border: var(--border-width) solid var(--border-black);
   overflow: hidden;
+  transition: background 0.3s ease;
 }
 
 /* Modals */
@@ -651,13 +827,14 @@ kbd {
 
 .modal-card-head,
 .modal-card-foot {
-  background: #efe8ff;
+  background: var(--modal-head-bg);
   border-color: var(--border-black);
   border-width: var(--border-width);
   padding: 1rem 1.25rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  transition: background 0.3s ease;
 }
 
 .modal-card-body {
@@ -666,6 +843,7 @@ kbd {
   border: var(--border-width) solid var(--border-black);
   border-top: none;
   border-bottom: none;
+  transition: background 0.3s ease;
 }
 
 .modal-card-title {
@@ -878,21 +1056,21 @@ kbd {
 }
 
 .toast-item.is-info {
-  background: var(--neo-blue);
+  background: var(--toast-info-bg);
   color: white;
 }
 
 .toast-item.is-success {
-  background: #6B8E6B;
+  background: var(--toast-success-bg);
   color: white;
 }
 
 .toast-item.is-warning {
-  background: #D4A574;
+  background: var(--toast-warning-bg);
 }
 
 .toast-item.is-danger {
-  background: var(--neo-red);
+  background: var(--toast-danger-bg);
   color: white;
 }
 

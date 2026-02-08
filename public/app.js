@@ -3115,6 +3115,21 @@ function attachEventListeners() {
       }
     });
   });
+
+  // Theme toggle button
+  const themeToggleBtn = document.getElementById('themeToggle');
+  if (themeToggleBtn) {
+    themeToggleBtn.addEventListener('click', toggleTheme);
+  }
+
+  // Listen for localStorage changes (for multi-tab sync)
+  window.addEventListener('storage', (e) => {
+    if (e.key === THEME_STORAGE_KEY && e.newValue) {
+      const newTheme = e.newValue === THEMES.DARK ? THEMES.DARK : THEMES.LIGHT;
+      applyTheme(newTheme);
+      debugLog(`Theme synced from localStorage: ${newTheme}`);
+    }
+  });
 }
 
 function attachTaskButtonListeners() {
@@ -3130,8 +3145,55 @@ function toggleMobileMenu() {
   if (menu) menu.classList.toggle('is-active', state.mobileMenuOpen);
 }
 
+// ============================================
+// DARK/LIGHT THEME SYSTEM
+// ============================================
+
+const THEME_STORAGE_KEY = 'truthboard-theme';
+const THEMES = {
+  LIGHT: 'light',
+  DARK: 'dark'
+};
+
+// Get current theme from localStorage or default to light
+function getCurrentTheme() {
+  const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+  return savedTheme && (savedTheme === THEMES.LIGHT || savedTheme === THEMES.DARK)
+    ? savedTheme
+    : THEMES.LIGHT;
+}
+
+// Apply theme to the document
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  localStorage.setItem(THEME_STORAGE_KEY, theme);
+  state.currentTheme = theme;
+  debugLog(`Theme applied: ${theme}`);
+}
+
+// Toggle between light and dark themes
+function toggleTheme() {
+  const currentTheme = getCurrentTheme();
+  const newTheme = currentTheme === THEMES.LIGHT ? THEMES.DARK : THEMES.LIGHT;
+  applyTheme(newTheme);
+  showToast(`Switched to ${newTheme === THEMES.DARK ? 'dark' : 'light'} theme`, 'success');
+}
+
+// Initialize theme on page load
+function initTheme() {
+  const theme = getCurrentTheme();
+  applyTheme(theme);
+}
+
+// Export theme functions to window
+window.toggleTheme = toggleTheme;
+window.applyTheme = applyTheme;
+
 // Initialization
 async function init() {
+  // Initialize theme first
+  initTheme();
+
   try {
     state.systemInfo = await API.getSystemInfo();
   } catch (err) {
