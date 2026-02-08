@@ -334,12 +334,16 @@ body::before {
 
 /* Dark theme button hover adjustments */
 [data-theme="dark"] .button:hover {
-  box-shadow: 1px 1px 0px var(--border-black);
+  box-shadow: 1px 1px 0px #000000;
   filter: brightness(1.1);
 }
 
 [data-theme="dark"] .button:active {
   filter: brightness(1);
+}
+
+[data-theme="dark"] .button {
+  box-shadow: 2px 2px 0px #000000;
 }
 
 .button:active {
@@ -1711,4 +1715,91 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+}
+
+/* ============================================
+   DARK THEME BOX SHADOW OVERRIDES
+   ============================================ */
+
+/* Theme Toggle */
+[data-theme="dark"] .theme-toggle {
+  box-shadow: 2px 2px 0px #000000;
+}
+
+[data-theme="dark"] .theme-toggle:hover {
+  box-shadow: 1px 1px 0px #000000;
+}
+
+/* Navbar */
+[data-theme="dark"] .navbar {
+  box-shadow: 2px 2px 0px #000000;
+}
+
+/* Task Cards */
+[data-theme="dark"] .task-card {
+  box-shadow: 2px 2px 0px #000000;
+}
+
+[data-theme="dark"] .task-card:hover {
+  box-shadow: 3px 3px 0px #000000;
+}
+
+[data-theme="dark"] .task-card.selected {
+  box-shadow: 3px 3px 0px #000000 !important;
+}
+
+/* Input fields */
+[data-theme="dark"] .input,
+[data-theme="dark"] .textarea,
+[data-theme="dark"] .select select {
+  box-shadow: 2px 2px 0px #000000;
+}
+
+[data-theme="dark"] .input:focus,
+[data-theme="dark"] .textarea:focus,
+[data-theme="dark"] .select select:focus {
+  box-shadow: 2px 2px 0px var(--neo-purple);
+}
+
+/* Modal cards */
+[data-theme="dark"] .modal-card {
+  box-shadow: 4px 4px 0px #000000;
+}
+
+/* Status tags */
+[data-theme="dark"] .status-tag {
+  box-shadow: 2px 2px 0px #000000;
+}
+
+[data-theme="dark"] .status-tag.clickable-status:hover {
+  box-shadow: 3px 3px 0px #000000;
+}
+
+/* File items in Monaco browser */
+[data-theme="dark"] .file-item:hover {
+  box-shadow: 2px 2px 0px #000000;
+}
+
+[data-theme="dark"] .file-item.is-active {
+  box-shadow: 2px 2px 0px #000000;
+}
+
+/* Toast notifications */
+[data-theme="dark"] .toast-item {
+  box-shadow: 4px 4px 0px #000000;
+}
+
+/* Keyboard shortcuts */
+[data-theme="dark"] kbd {
+  box-shadow: 1px 1px 0px #000000;
+}
+
+/* Attachment items */
+[data-theme="dark"] .attachment-item:hover {
+  box-shadow: 2px 2px 0px #000000;
+}
+
+/* Bulk checkbox */
+[data-theme="dark"] .bulk-checkbox:hover {
+  box-shadow: 2px 2px 0px #000000;
 }
