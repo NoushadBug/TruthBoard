@@ -771,6 +771,15 @@ kbd {
   background: var(--neo-orange);
 }
 
+.status-tag.clickable-status {
+  cursor: pointer;
+}
+
+.status-tag.clickable-status:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0px var(--border-black);
+}
+
 /* Utilities */
 .text-muted {
   color: var(--text-secondary);

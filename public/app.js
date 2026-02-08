@@ -770,7 +770,7 @@ function renderTaskCard(task) {
             'background: #1e90ff; color: white;'
           }">${task.priority}</span>
         ` : ''}
-        ${task.sessionRunning ? '<span class="status-tag running"><i class="bx bx-loader-alt bx-spin" style="margin-right: 4px;"></i>Session Running</span>' : ''}
+        ${task.sessionRunning ? '<span class="status-tag running clickable-status" onclick="event.stopPropagation(); openTaskTerminalLogs(\'' + task.id + '\')"><i class="bx bx-loader-alt bx-spin" style="margin-right: 4px;"></i>Session Running</span>' : ''}
       </div>
       <footer class="card-footer">
         <div class="task-actions-container">
@@ -863,6 +863,10 @@ window.handleTaskAction = async function (taskId, action) {
         // Build task attachments - include both file/folder attachments from the task
         const taskAttachments = task.attachments || [];
 
+        // Optimistic UI update - immediately show session running
+        task.sessionRunning = true;
+        renderBoardView();
+
         // Check if task is in 'todo' status and move to 'inprogress'
         let needsStatusUpdate = false;
         if (task.status === 'todo') {
@@ -886,6 +890,9 @@ window.handleTaskAction = async function (taskId, action) {
           showToast('Session started!', 'success');
         }
 
+        // Wait for server to update session status, then reload
+        await new Promise(resolve => setTimeout(resolve, 1000));
+
         // Auto-connect terminal if we're in the task detail modal with logs tab active
         if (state.taskDetail.taskId === taskId && state.taskDetail.activeTab === 'logs') {
           // Wait for session to initialize, then connect
@@ -903,8 +910,16 @@ window.handleTaskAction = async function (taskId, action) {
         break;
       }
       case 'stop':
+        const stopTask = findTask(taskId);
+        // Optimistic UI update - immediately hide session running
+        if (stopTask) {
+          stopTask.sessionRunning = false;
+          renderBoardView();
+        }
         await API.stopSession(taskId);
         showToast('Session stopped!', 'success');
+        // Wait for server to update session status, then reload
+        await new Promise(resolve => setTimeout(resolve, 500));
         break;
       case 'terminal': {
         const task = findTask(taskId);
@@ -967,6 +982,15 @@ window.handleTaskCardClick = function (event, taskId) {
 window.switchTaskDetailTab = switchTaskDetailTab;
 window.refreshTaskLogs = refreshTaskLogs;
 window.openTaskDetailModal = openTaskDetailModal;
+window.openTaskTerminalLogs = openTaskTerminalLogs;
+
+// Open task detail modal and switch to terminal logs tab
+async function openTaskTerminalLogs(taskId) {
+  openTaskDetailModal(taskId);
+  // Wait a bit for the modal to open, then switch to logs tab
+  await new Promise(resolve => setTimeout(resolve, 100));
+  switchTaskDetailTab('logs');
+}
 
 // Export board to CSV
 window.exportBoardToCSV = function() {
@@ -2748,6 +2772,49 @@ async function saveMonacoFile() {
   }
 }
 
+// Open real terminal from Monaco editor
+async function openMonacoTerminal() {
+  if (!state.monaco.taskId) {
+    showToast('No task selected', 'warning');
+    return;
+  }
+  try {
+    const task = findTask(state.monaco.taskId);
+    if (!task) return;
+    await API.openTerminal(state.monaco.taskId, task.projectPath);
+    showToast('Terminal opened!', 'success');
+  } catch (err) {
+    showToast(err.toString(), 'danger');
+  }
+}
+
+// Edit code from terminal logs view
+function editCodeFromLogs() {
+  if (!state.taskDetail.taskId) {
+    showToast('No task selected', 'warning');
+    return;
+  }
+  // Close task detail modal
+  closeModal('modal-task-detail');
+  // Open Monaco editor
+  openMonaco(state.taskDetail.taskId);
+}
+
+// Open terminal logs view from Monaco editor
+function openMonacoLogs() {
+  if (!state.monaco.taskId) {
+    showToast('No task selected', 'warning');
+    return;
+  }
+  // Close Monaco modal
+  closeModal('modal-monaco');
+  // Open task detail modal and switch to logs tab
+  openTaskDetailModal(state.monaco.taskId);
+  setTimeout(() => {
+    switchTaskDetailTab('logs');
+  }, 100);
+}
+
 // ============================================
 // Live Server Functions
 // ============================================
@@ -2980,10 +3047,13 @@ function initDragDrop() {
 
           // Move task to new column/reorder
           await API.moveTask(state.currentBoard.id, taskId, newStatus, null, columnOrder);
+          // Reload board to sync with server state (this ensures UI is consistent)
           await selectBoard(state.currentBoard.id);
         } catch (err) {
           debugError('Move task error:', err);
           showToast(err.toString(), 'danger');
+          // Revert the UI on error by reloading the board
+          await selectBoard(state.currentBoard.id);
         }
       }
     });
@@ -3018,6 +3088,17 @@ function attachEventListeners() {
   document.getElementById('editBoardBtn')?.addEventListener('click', openEditBoardModal);
   document.getElementById('btnSaveBoardEdit')?.addEventListener('click', saveBoardEdit);
 
+  // Enter key support for add board modal
+  const newBoardNameInput = document.getElementById('newBoardName');
+  if (newBoardNameInput) {
+    newBoardNameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        createBoard();
+      }
+    });
+  }
+
   // Projects modal buttons
   document.getElementById('openProjectsModal')?.addEventListener('click', () => {
     renderProjectsModal();
@@ -3049,9 +3130,12 @@ function attachEventListeners() {
 
   // Monaco modal buttons
   document.getElementById('btnSaveMonaco')?.addEventListener('click', saveMonacoFile);
+  document.getElementById('btnMonacoTerminal')?.addEventListener('click', openMonacoTerminal);
+  document.getElementById('btnMonacoLogs')?.addEventListener('click', openMonacoLogs);
 
   // Task detail modal buttons
   document.getElementById('btnRefreshTaskLogs')?.addEventListener('click', refreshTaskLogs);
+  document.getElementById('btnEditCodeFromLogs')?.addEventListener('click', editCodeFromLogs);
   document.getElementById('btnInterruptTerminal')?.addEventListener('click', interruptTerminal);
   document.getElementById('btnPasteTerminal')?.addEventListener('click', pasteToTerminal);
 
