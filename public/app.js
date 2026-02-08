@@ -1104,6 +1104,12 @@ function editTask(taskId) {
   document.getElementById('taskProjectSelect').value = proj.name;
   document.getElementById('taskTitle').value = task.title;
 
+  // Update modal title to indicate we're editing
+  const modalTitle = document.getElementById('taskModalTitle');
+  if (modalTitle) {
+    modalTitle.textContent = 'EDIT TASK';
+  }
+
   // Set Quill editor content if editor exists
   if (state.quill.editor) {
     // If description contains HTML, use it directly; otherwise treat as plain text
@@ -1734,6 +1740,12 @@ function clearTaskForm() {
   document.getElementById('aiAutoStart').checked = true;
   document.getElementById('aiExecutor').value = 'CLAUDE_CODE';
   document.getElementById('aiShellOnly').checked = false;
+
+  // Reset modal title to default
+  const modalTitle = document.getElementById('taskModalTitle');
+  if (modalTitle) {
+    modalTitle.textContent = 'ADD TASK';
+  }
 }
 
 function openAddTaskModal() {
@@ -1748,6 +1760,13 @@ function openAddTaskModal() {
   }
   clearTaskForm();
   renderTaskForm();
+
+  // Reset modal title to "ADD TASK"
+  const modalTitle = document.getElementById('taskModalTitle');
+  if (modalTitle) {
+    modalTitle.textContent = 'ADD TASK';
+  }
+
   openModal('modal-task');
 }
 window.openAddTaskModal = openAddTaskModal;
