@@ -1803,3 +1803,20 @@ kbd {
 [data-theme="dark"] .bulk-checkbox:hover {
   box-shadow: 2px 2px 0px #000000;
 }
+
+/* ============================================
+   DARK THEME TASK MODAL INPUT FIXES
+   ============================================ */
+
+/* Task Modal inputs - unset background in dark theme */
+[data-theme="dark"] #modal-task .input,
+[data-theme="dark"] #modal-task .textarea,
+[data-theme="dark"] #modal-task .select select {
+  background: unset !important;
+}
+
+/* Task Modal description control - unset background in dark theme */
+[data-theme="dark"] #modal-task .field:has(#quill-editor-container) .control,
+[data-theme="dark"] #modal-task #quill-editor-container {
+  background: unset !important;
+}
