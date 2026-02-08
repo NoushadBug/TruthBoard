@@ -463,6 +463,10 @@ body::before {
   color: #1a1a1a;
 }
 
+[data-theme="dark"] .waiting-indicator span {
+  color: #1a1a1a;
+}
+
 @keyframes pulse-bg {
   0% {
     opacity: 0.8;
