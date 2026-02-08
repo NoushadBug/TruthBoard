@@ -42,8 +42,8 @@
   <!-- Inline critical CSS for above-the-fold content -->
   <style>
     /* CSS containment for better rendering performance */
+    /* Note: NOT applied to .column class as it breaks Bulma's flex grid system */
     .task-card { contain: layout style paint; }
-    .column { contain: layout style; }
     .modal { contain: strict; }
     /* Reduce repaints with will-change hints */
     .task-card.dragging { will-change: transform; }
