@@ -314,6 +314,16 @@ body::before {
   box-shadow: 1px 1px 0px var(--border-black);
 }
 
+/* Dark theme button hover adjustments */
+[data-theme="dark"] .button:hover {
+  box-shadow: 1px 1px 0px var(--border-black);
+  filter: brightness(1.1);
+}
+
+[data-theme="dark"] .button:active {
+  filter: brightness(1);
+}
+
 .button:active {
   transform: translate(var(--shadow-offset), var(--shadow-offset));
   box-shadow: none;
@@ -551,6 +561,10 @@ body::before {
   background: var(--neo-yellow);
 }
 
+[data-theme="dark"] .bulk-checkbox:hover {
+  background: #4a3a00;
+}
+
 /* Task card focus for keyboard navigation */
 .task-card .card-content:focus {
   outline: 2px solid var(--neo-purple);
@@ -663,6 +677,10 @@ kbd {
   background: #F0F0FF;
 }
 
+[data-theme="dark"] .task-action-chevron:hover {
+  background: #3a2a4a;
+}
+
 .task-actions-secondary-wrapper:hover .task-action-chevron {
   opacity: 0;
   visibility: hidden;
@@ -687,6 +705,10 @@ kbd {
 
 .task-action-btn:hover {
   background: #E8E8E8;
+}
+
+[data-theme="dark"] .task-action-btn:hover {
+  background: #4a4a4a;
 }
 
 .task-action-btn-danger:hover {
@@ -1407,6 +1429,10 @@ kbd {
 
 .task-detail-tab:hover {
   background: rgba(0, 0, 0, 0.05);
+}
+
+[data-theme="dark"] .task-detail-tab:hover {
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .task-detail-tab.active {
