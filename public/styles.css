@@ -1457,6 +1457,14 @@ kbd {
   background: rgba(255, 255, 255, 0.1);
 }
 
+[data-theme="dark"] .task-detail-tab {
+  color: #4a4a4a;
+}
+
+[data-theme="dark"] .task-detail-tab.active {
+  color: white;
+}
+
 .task-detail-tab.active {
   background: var(--neo-purple);
   color: white;
