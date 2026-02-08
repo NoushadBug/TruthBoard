@@ -117,10 +117,9 @@ body::before {
   }
 }
 
-/* Reduce gaps between columns */
-.columns {
-  gap: 0.5rem;
-}
+/* Note: NOT using gap property as it conflicts with Bulma's negative margin system.
+   Bulma's columns use negative margins for spacing. To adjust spacing,
+   modify Bulma's column padding variables or override .column padding instead. */
 
 /* Buttons - Neobrutalism Style */
 .button {
