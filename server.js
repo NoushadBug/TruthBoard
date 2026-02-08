@@ -572,6 +572,8 @@ app.post('/api/boards/:boardId/tasks/:taskId/move', (req, res) => {
   const { boardId, taskId } = req.params;
   const { status, projectId, columnOrder } = req.body;
 
+  console.log('[MOVE API] Request:', { taskId, status, columnOrder });
+
   const boards = loadBoards();
   const board = boards.find(b => b.id === boardId);
 
@@ -599,53 +601,96 @@ app.post('/api/boards/:boardId/tasks/:taskId/move', (req, res) => {
   const oldStatus = task.status;
   task.status = status;
 
-  // If columnOrder is provided and same column, rebuild task order
-  if (columnOrder && Array.isArray(columnOrder) && oldStatus === status) {
-    // Build a map of taskId to task object with project info
-    const taskMap = new Map();
-    board.projects.forEach(proj => {
+  // If columnOrder is provided, rebuild task order
+  // This handles both same-column reordering and cross-column moves
+  if (columnOrder && ((Array.isArray(columnOrder) && columnOrder.length > 0) || (typeof columnOrder === 'object'))) {
+    console.log('[MOVE] Reordering with columnOrder:', JSON.stringify(columnOrder).substring(0, 200));
+
+    // Reload the original board to get the current state
+    const originalBoards = loadBoards();
+    const originalBoard = originalBoards.find(b => b.id === boardId);
+
+    if (!originalBoard) {
+      console.error('[MOVE] Could not find original board');
+      return res.status(500).json({ error: 'Failed to load board state' });
+    }
+
+    // Handle the new format with both to and from columns
+    let targetTasks = [];
+    let sourceTasks = [];
+    let targetStatus = status;
+    let sourceStatus = null;
+
+    if (typeof columnOrder === 'object' && columnOrder.to) {
+      // New format: { to: [...], from: [...], toStatus, fromStatus }
+      targetTasks = columnOrder.to || [];
+      sourceTasks = columnOrder.from || [];
+      targetStatus = columnOrder.toStatus || status;
+      sourceStatus = columnOrder.fromStatus;
+      console.log('[MOVE] Using two-column format');
+    } else {
+      // Old format: simple array of task IDs
+      targetTasks = columnOrder;
+      console.log('[MOVE] Using simple array format');
+    }
+
+    // Create a complete task map from the original board
+    const allTasksMap = new Map();
+    originalBoard.projects.forEach(proj => {
       proj.tasks.forEach(t => {
-        if (t.status === status) {
-          taskMap.set(t.id, { task: t, projectId: proj.id });
+        allTasksMap.set(t.id, { task: { ...t }, projectId: proj.id });
+      });
+    });
+
+    // Clear all project task arrays
+    board.projects.forEach(proj => {
+      proj.tasks = [];
+    });
+
+    // Rebuild tasks in the correct order
+    const processedTaskIds = new Set();
+
+    // Add tasks to the target column (with updated status)
+    targetTasks.forEach(tid => {
+      const taskInfo = allTasksMap.get(tid);
+      if (taskInfo) {
+        const proj = board.projects.find(p => p.id === taskInfo.projectId);
+        if (proj) {
+          // Update status to the target status
+          taskInfo.task.status = targetStatus;
+          proj.tasks.push(taskInfo.task);
+          processedTaskIds.add(tid);
+        }
+      }
+    });
+
+    // Add tasks to the source column (without the moved task, if provided)
+    if (sourceTasks.length > 0 && sourceStatus) {
+      sourceTasks.forEach(tid => {
+        const taskInfo = allTasksMap.get(tid);
+        if (taskInfo && !processedTaskIds.has(tid)) {
+          const proj = board.projects.find(p => p.id === taskInfo.projectId);
+          if (proj) {
+            // Keep the original status for source column
+            taskInfo.task.status = sourceStatus;
+            proj.tasks.push(taskInfo.task);
+            processedTaskIds.add(tid);
+          }
         }
       });
-    });
-
-    // Verify all tasks in columnOrder exist in taskMap
-    const missingTasks = columnOrder.filter(tid => !taskMap.has(tid));
-    if (missingTasks.length > 0) {
-      console.error('[MOVE] Missing tasks in taskMap:', missingTasks);
-      return res.status(400).json({ error: 'Some tasks not found in column' });
     }
 
-    // Store removed tasks for safety
-    const removedTasks = [];
-
-    // Remove all tasks with this status from their projects
-    board.projects.forEach(proj => {
-      const toRemove = proj.tasks.filter(t => t.status === status);
-      removedTasks.push(...toRemove);
-      proj.tasks = proj.tasks.filter(t => t.status !== status);
-    });
-
-    // Verify all tasks were removed
-    if (removedTasks.length !== taskMap.size) {
-      console.error('[MOVE] Task count mismatch:', {
-        removed: removedTasks.length,
-        expected: taskMap.size
-      });
-    }
-
-    // Add them back in the new order, to their original projects
-    columnOrder.forEach(tid => {
-      const taskInfo = taskMap.get(tid);
-      if (taskInfo) {
+    // Then, add all remaining tasks (from other columns)
+    allTasksMap.forEach((taskInfo, tid) => {
+      if (!processedTaskIds.has(tid)) {
         const proj = board.projects.find(p => p.id === taskInfo.projectId);
         if (proj) {
           proj.tasks.push(taskInfo.task);
         }
       }
     });
+
+    console.log('[MOVE] Task reordering complete');
   }
 
   // Handle project change if specified

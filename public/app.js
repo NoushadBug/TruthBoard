@@ -2527,19 +2527,52 @@ function initDragDrop() {
         }
 
         try {
-          // Get all task IDs in the target column in their new order
-          // Use querySelectorAll to ensure we get all task cards as elements
-          const taskCards = evt.to.querySelectorAll('.task-card');
-          const columnTasks = Array.from(taskCards).map(card => card.dataset.taskId).filter(id => id);
+          // Collect all task IDs from both columns to get the complete new state
+          // This ensures we preserve the order of all tasks
+          const allTasks = [];
 
-          // Verify we have all the expected tasks
-          if (columnTasks.length === 0 || !columnTasks.includes(taskId)) {
-            debugError('Invalid column order detected', { columnTasks, taskId });
-            return;
+          // Get tasks from the source column (before the move)
+          const fromCards = evt.from.querySelectorAll('.task-card');
+          fromCards.forEach(card => {
+            const id = card.dataset.taskId;
+            if (id && id !== taskId) { // Skip the moved task
+              allTasks.push({ id, status: oldStatus });
+            }
+          });
+
+          // Get tasks from the target column (after the move, including the moved task)
+          const toCards = evt.to.querySelectorAll('.task-card');
+          const columnTasks = [];
+          toCards.forEach(card => {
+            const id = card.dataset.taskId;
+            if (id) {
+              allTasks.push({ id, status: newStatus });
+              columnTasks.push(id);
+            }
+          });
+
+          // If moving to a different column, we need to send the order for both columns
+          let columnOrder = columnTasks;
+          if (evt.from !== evt.to) {
+            // Collect from column order (without the moved task)
+            const fromColumnTasks = Array.from(evt.from.querySelectorAll('.task-card'))
+              .map(card => card.dataset.taskId)
+              .filter(id => id);
+
+            // Send both column orders for proper reconstruction
+            columnOrder = {
+              to: columnTasks,
+              from: fromColumnTasks,
+              toStatus: newStatus,
+              fromStatus: oldStatus
+            };
           }
 
-          // Move task to new column/reorder with full column order
-          await API.moveTask(state.currentBoard.id, taskId, newStatus, null, columnTasks);
+          console.log('[DRAG] Moving task:', taskId, 'from', oldStatus, 'to', newStatus);
+          console.log('[DRAG] Column order:', columnOrder);
+
+          // Move task to new column/reorder
+          await API.moveTask(state.currentBoard.id, taskId, newStatus, null, columnOrder);
           await selectBoard(state.currentBoard.id);
         } catch (err) {
           debugError('Move task error:', err);
