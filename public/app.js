@@ -11,7 +11,11 @@ const domCache = {
 
   get: function (id) {
     if (!this._cache[id]) {
-      this._cache[id] = document.getElementById(id);
+      const el = document.getElementById(id);
+      // Only cache if element exists (prevent memory bloat)
+      if (el) {
+        this._cache[id] = el;
+      }
     }
     return this._cache[id];
   },
@@ -32,6 +36,16 @@ const domCache = {
   clear: function () {
     this._cache = {};
     this._fragments = {};
+  },
+
+  // Clean up stale cache entries (elements no longer in DOM)
+  prune: function () {
+    for (const id in this._cache) {
+      const el = this._cache[id];
+      if (el && !document.body.contains(el)) {
+        delete this._cache[id];
+      }
+    }
   }
 };
 
@@ -407,6 +421,14 @@ async function selectBoard(boardId) {
     }
 
     const all = await API.getBoards();
+    // Memory optimization: Clear previous board data to free memory
+    if (state.currentBoard && state.currentBoard.id !== boardId) {
+      state.currentBoard.projects?.forEach(proj => {
+        proj.tasks = []; // Clear task arrays to free memory
+      });
+    }
+    // Clean up stale DOM cache entries
+    domCache.prune();
     state.currentBoard = all.find(b => b.id === boardId);
     renderBoardSelector();
     renderBoardView();
@@ -700,14 +722,20 @@ function renderColumn(status, title, color, totalColumns, index) {
   `;
 }
 
-// Helper function to strip HTML tags and truncate text safely
+// Helper function to strip HTML tags and truncate text safely (optimized with cached element)
+let _stripHtmlTempDiv = null;
 function stripHtmlAndTruncate(html, maxLength) {
   if (!html) return '';
 
-  // Create a temporary div to extract text content
-  const temp = document.createElement('div');
-  temp.innerHTML = html;
-  const text = temp.textContent || temp.innerText || '';
+  // Reuse temporary div to reduce GC pressure
+  if (!_stripHtmlTempDiv) {
+    _stripHtmlTempDiv = document.createElement('div');
+    _stripHtmlTempDiv.style.display = 'none';
+    document.body.appendChild(_stripHtmlTempDiv);
+  }
+
+  _stripHtmlTempDiv.innerHTML = html;
+  const text = _stripHtmlTempDiv.textContent || _stripHtmlTempDiv.innerText || '';
 
   // Truncate if needed
   if (text.length <= maxLength) return text;
@@ -1632,12 +1660,12 @@ function initXTerm() {
       fitAddon.fit();
       // Store reference for later use
       state.xterm.fitAddon = fitAddon;
-      // Fit on window resize - store handler for cleanup
-      state.xterm.resizeHandler = () => {
+      // Fit on window resize - throttled for performance
+      state.xterm.resizeHandler = throttle(() => {
         if (state.xterm.fitAddon) {
           state.xterm.fitAddon.fit();
         }
-      };
+      }, 150); // Throttle to at most once every 150ms
       window.addEventListener('resize', state.xterm.resizeHandler);
     }
   } catch (e) {
@@ -3645,5 +3673,7 @@ document.addEventListener('visibilitychange', () => {
     if (state.monaco.liveServerRunning && !state.monaco.liveServerInterval) {
       state.monaco.liveServerInterval = setInterval(checkLiveServerStatus, 5000);
     }
+    // Memory cleanup: Prune stale DOM cache entries
+    domCache.prune();
   }
 });
