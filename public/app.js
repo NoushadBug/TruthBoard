@@ -719,7 +719,7 @@ function renderTaskCard(task) {
           <p class="title is-6 ${statusColor} mb-1" style="margin-bottom: 0.25rem; flex: 1;">${task.title}</p>
           <p class="subtitle is-7 text-muted" style="margin-bottom: 0.25rem;">${task.projectName}</p>
         </div>
-        ${task.description ? `<p class="text-secondary is-size-7 mb-2" style="margin-bottom: 0.5rem; margin-top: 0.5rem;">${task.description.substring(0, 100)}${task.description.length > 100 ? '...' : ''}</p>` : ''}
+        ${task.description ? `<p class="text-secondary is-size-7 mb-2" style="margin-bottom: 0.5rem; margin-top: 0.5rem;">${task.description.replace(/<[^>]*>/g, '').substring(0, 100)}${task.description.replace(/<[^>]*>/g, '').length > 100 ? '...' : ''}</p>` : ''}
         ${task.priority ? `
           <span class="priority-tag" style="display: inline-block; padding: 0.125rem 0.5rem; border-radius: 4px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; margin-right: 0.5rem; ${
             task.priority === 'urgent' ? 'background: #ff4757; color: white;' :
