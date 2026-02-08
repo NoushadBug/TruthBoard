@@ -2789,15 +2789,19 @@ async function openMonacoTerminal() {
 }
 
 // Edit code from terminal logs view
-function editCodeFromLogs() {
+async function editCodeFromLogs() {
   if (!state.taskDetail.taskId) {
     showToast('No task selected', 'warning');
     return;
   }
+  // Store task ID before closing modal
+  const taskId = state.taskDetail.taskId;
   // Close task detail modal
   closeModal('modal-task-detail');
+  // Wait for modal to close properly, then open Monaco
+  await new Promise(resolve => setTimeout(resolve, 200));
   // Open Monaco editor
-  openMonaco(state.taskDetail.taskId);
+  openMonaco(taskId);
 }
 
 // Open terminal logs view from Monaco editor
