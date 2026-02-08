@@ -222,6 +222,11 @@ body {
   transition: background 0.3s ease, color 0.3s ease;
 }
 
+[data-theme="dark"] html,
+[data-theme="dark"] body {
+  background: linear-gradient(176deg, rgb(13 82 23 / 37%), rgb(22 33 62 / 91%));
+}
+
 /* Graph-styled gradient ash background */
 body::before {
   content: '';
