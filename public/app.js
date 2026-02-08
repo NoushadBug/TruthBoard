@@ -6,14 +6,14 @@ const DEBUG = false;
 
 // DOM element cache for frequently accessed elements (performance optimization)
 const domCache = {
-  get: function(id) {
+  get: function (id) {
     if (!this._cache) this._cache = {};
     if (!this._cache[id]) {
       this._cache[id] = document.getElementById(id);
     }
     return this._cache[id];
   },
-  clear: function() {
+  clear: function () {
     this._cache = {};
   }
 };
@@ -294,7 +294,7 @@ async function createBoard() {
 }
 
 // Edit board - open modal
-window.openEditBoardModal = function() {
+window.openEditBoardModal = function () {
   if (!state.currentBoard) {
     showToast('No board selected', 'warning');
     return;
@@ -340,15 +340,15 @@ function renderBoardTasksList() {
       <select class="select is-small" style="width: auto;" onchange="transferTask('${task.id}', '${task.projectId}', this.value)">
         <option value="">KEEP</option>
         ${state.boards.filter(b => b.id !== state.currentBoard.id).map(b =>
-          `<option value="${b.id}">${b.name}</option>`
-        ).join('')}
+    `<option value="${b.id}">${b.name}</option>`
+  ).join('')}
       </select>
     </div>
   `).join('');
 }
 
 // Transfer single task to another board
-window.transferTask = async function(taskId, fromProjectId, toBoardId) {
+window.transferTask = async function (taskId, fromProjectId, toBoardId) {
   if (!toBoardId) return;
 
   if (!confirm('Transfer this task to another board?')) {
@@ -382,7 +382,7 @@ window.transferTask = async function(taskId, fromProjectId, toBoardId) {
 };
 
 // Save board edits
-window.saveBoardEdit = async function() {
+window.saveBoardEdit = async function () {
   const boardId = document.getElementById('editBoardId').value;
   const newName = document.getElementById('editBoardName').value.trim();
   const transferToBoardId = document.getElementById('transferBoardSelect').value;
@@ -486,9 +486,11 @@ function renderBoardView() {
         </div>
       </div>
       <div class="level-right">
-        <button class="button is-small" onclick="openColumnsModal()">
-          <span class="icon"><i class="bx bx-columns"></i></span>
-          <span>Edit Columns</span>
+        <button id="openTaskModal" class="button is-small is-accent" onclick="openAddTaskModal()">
+          <span class="button-icon-text">
+            <i class="bx bx-plus"></i>
+            <span>ADD TASK</span>
+          </span>
         </button>
       </div>
     </div>
@@ -548,14 +550,14 @@ function renderTaskCard(task) {
             <button class="task-action-btn" onclick="event.stopPropagation(); handleTaskAction('${task.id}', 'terminal')" title="Terminal">
               <i class="bx bx-terminal"></i>
             </button>
-            <button class="task-action-btn" onclick="event.stopPropagation(); handleTaskAction('${task.id}', 'vscode')" title="VS Code">
-              <i class="bx bx-code-alt"></i>
-            </button>
             <button class="task-action-btn" onclick="event.stopPropagation(); handleTaskAction('${task.id}', 'edit')" title="Edit Code">
               <i class="bx bx-edit"></i>
             </button>
           </div>
           <div class="task-actions-secondary">
+            <button class="task-action-btn" onclick="event.stopPropagation(); handleTaskAction('${task.id}', 'vscode')" title="VS Code">
+              <i class="bx bx-code-alt"></i>
+            </button>
             <button class="task-action-btn" onclick="event.stopPropagation(); handleTaskAction('${task.id}', 'editTask')" title="Edit Task">
               <i class="bx bx-pencil"></i>
             </button>
@@ -595,7 +597,7 @@ function findProjectByTask(taskId) {
 }
 
 // Global handler for task actions
-window.handleTaskAction = async function(taskId, action) {
+window.handleTaskAction = async function (taskId, action) {
   try {
     switch (action) {
       case 'start': {
@@ -659,7 +661,7 @@ window.handleTaskAction = async function(taskId, action) {
 };
 
 // Handle task card click - opens task detail modal
-window.handleTaskCardClick = function(event, taskId) {
+window.handleTaskCardClick = function (event, taskId) {
   event.stopPropagation();
   openTaskDetailModal(taskId);
 };
@@ -697,7 +699,7 @@ function renderProjectsModal() {
   `).join('');
 }
 
-window.handleProjectAction = async function(projectId, action) {
+window.handleProjectAction = async function (projectId, action) {
   if (action === 'edit') {
     const p = state.currentBoard.projects.find(x => x.id === projectId);
     if (!p) return;
@@ -763,7 +765,7 @@ function clearProjectForm() {
 // Column Management
 let tempColumns = [];
 
-window.openColumnsModal = async function() {
+window.openColumnsModal = async function () {
   if (!state.currentBoard) return;
 
   // Copy columns to temp array
@@ -855,7 +857,7 @@ function renderColumnsList() {
       animation: 150,
       handle: '.column-item',
       ghostClass: 'sortable-ghost',
-      onEnd: function(evt) {
+      onEnd: function (evt) {
         // Reorder tempColumns array based on new DOM order
         const newOrder = [];
         container.querySelectorAll('.column-item').forEach(item => {
@@ -870,7 +872,7 @@ function renderColumnsList() {
   }
 }
 
-window.addColumn = function() {
+window.addColumn = function () {
   const newId = 'column-' + Date.now();
   tempColumns.push({
     id: newId,
@@ -880,7 +882,7 @@ window.addColumn = function() {
   renderColumnsList();
 };
 
-window.removeColumn = function(index) {
+window.removeColumn = function (index) {
   if (tempColumns.length <= 1) {
     showToast('You must have at least one column', 'warning');
     return;
@@ -915,7 +917,7 @@ async function saveColumns() {
 }
 
 // Browse project path - opens a native folder picker dialog
-window.browseProjectPath = async function() {
+window.browseProjectPath = async function () {
   try {
     // Use server-side folder picker (zenity/kdialog)
     const result = await API.pickFolder();
@@ -1585,6 +1587,7 @@ function openAddTaskModal() {
   renderTaskForm();
   openModal('modal-task');
 }
+window.openAddTaskModal = openAddTaskModal;
 
 // Monaco Editor
 async function openMonaco(taskId) {
@@ -1955,7 +1958,7 @@ function getFileIcon(filename) {
 }
 
 // Toggle folder expansion
-window.toggleFolder = function(folderPath) {
+window.toggleFolder = function (folderPath) {
   console.log('[TOGGLE FOLDER] folderPath:', folderPath);
   console.log('[TOGGLE FOLDER] Is absolute:', folderPath.startsWith('/'));
 
@@ -1971,7 +1974,7 @@ window.toggleFolder = function(folderPath) {
 };
 
 // Navigate to a directory (for compatibility)
-window.navigateToDirectory = async function(dirPath) {
+window.navigateToDirectory = async function (dirPath) {
   // Expand the folder
   state.monaco.expandedFolders.add(dirPath);
   state.monaco.currentPath = dirPath;
@@ -1979,7 +1982,7 @@ window.navigateToDirectory = async function(dirPath) {
 };
 
 // Navigate to parent directory
-window.navigateToParent = async function() {
+window.navigateToParent = async function () {
   const current = state.monaco.currentPath || state.monaco.projectPath;
   const parent = current.split('/').slice(0, -1).join('/') || '/';
   state.monaco.currentPath = parent;
@@ -1987,13 +1990,13 @@ window.navigateToParent = async function() {
 };
 
 // Navigate to project root
-window.navigateToRoot = async function() {
+window.navigateToRoot = async function () {
   state.monaco.currentPath = state.monaco.projectPath;
   await loadMonacoFiles();
 };
 
 // Create new file
-window.createNewFile = async function() {
+window.createNewFile = async function () {
   const currentPath = state.monaco.currentPath || state.monaco.projectPath;
   const fileName = prompt('Enter file name:', 'untitled.js');
 
@@ -2028,7 +2031,7 @@ window.createNewFile = async function() {
 };
 
 // Create new folder
-window.createNewFolder = async function() {
+window.createNewFolder = async function () {
   const currentPath = state.monaco.currentPath || state.monaco.projectPath;
   const folderName = prompt('Enter folder name:', 'new-folder');
 
@@ -2048,7 +2051,7 @@ window.createNewFolder = async function() {
 };
 
 // Delete file or folder
-window.deleteMonacoItem = async function(itemPath, isFolder = false) {
+window.deleteMonacoItem = async function (itemPath, isFolder = false) {
   const itemType = isFolder ? 'folder' : 'file';
   const itemName = itemPath.split('/').pop();
 
@@ -2074,7 +2077,7 @@ window.deleteMonacoItem = async function(itemPath, isFolder = false) {
 };
 
 // Rename file or folder
-window.renameMonacoItem = async function(itemPath, isFolder = false) {
+window.renameMonacoItem = async function (itemPath, isFolder = false) {
   const itemType = isFolder ? 'folder' : 'file';
   const oldName = itemPath.split('/').pop();
   const newName = prompt(`Enter new name for ${itemType}:`, oldName);
@@ -2113,7 +2116,7 @@ function openMonacoFileWithContent(filePath, content = '') {
   renderMonacoFiles();
 }
 
-window.openMonacoFile = async function(filePath) {
+window.openMonacoFile = async function (filePath) {
   try {
     // filePath should always be absolute now
     console.log('[OPEN FILE] Path:', filePath);
@@ -2219,7 +2222,7 @@ function updateLiveServerUI() {
   }
 }
 
-window.toggleLiveServer = async function() {
+window.toggleLiveServer = async function () {
   console.log('[LIVE SERVER] Toggle clicked');
   console.log('[LIVE SERVER] taskId:', state.monaco.taskId);
   console.log('[LIVE SERVER] projectPath:', state.monaco.projectPath);

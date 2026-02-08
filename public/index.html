@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -7,7 +8,9 @@
   <link rel="icon" type="image/png" href="https://cdn-icons-png.freepik.com/256/15598/15598622.png">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bulma@0.9.4/css/bulma.min.css">
   <link href="https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Cascadia+Code:wght@400;500;600&display=swap" rel="stylesheet">
+  <link
+    href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Cascadia+Code:wght@400;500;600&display=swap"
+    rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
   <style>
     :root {
@@ -51,7 +54,8 @@
       letter-spacing: 0 !important;
     }
 
-    html, body {
+    html,
+    body {
       background: linear-gradient(135deg, #c3b3fa78, #9bffc285);
       color: var(--text-primary);
       min-height: 100vh;
@@ -108,13 +112,21 @@
 
     /* Override Bulma container max-width at all breakpoints */
     @media screen and (min-width: 1024px) {
-      .container { max-width: 1644px; }
+      .container {
+        max-width: 1644px;
+      }
     }
+
     @media screen and (min-width: 1216px) {
-      .container { max-width: 1644px; }
+      .container {
+        max-width: 1644px;
+      }
     }
+
     @media screen and (min-width: 1408px) {
-      .container:not(.is-max-desktop):not(.is-max-widescreen) { max-width: 1644px !important; }
+      .container:not(.is-max-desktop):not(.is-max-widescreen) {
+        max-width: 1644px !important;
+      }
     }
 
     /* Reduce gaps between columns */
@@ -168,15 +180,19 @@
     }
 
     /* Inputs */
-    .input, .textarea, .select select {
+    .input,
+    .textarea,
+    .select select {
       background: var(--bg-card);
       border: var(--border-width) solid var(--border-black);
       color: var(--text-primary);
       border-radius: 6px;
-      box-shadow: 2px 2px 0px rgba(0,0,0,0.15);
+      box-shadow: 2px 2px 0px rgba(0, 0, 0, 0.15);
     }
 
-    .input:focus, .textarea:focus, .select select:focus {
+    .input:focus,
+    .textarea:focus,
+    .select select:focus {
       border-color: var(--border-black);
       box-shadow: 2px 2px 0px var(--neo-purple);
       outline: none;
@@ -385,12 +401,83 @@
       border: var(--border-width) solid var(--border-black);
       box-shadow: 4px 4px 0px var(--border-black);
       overflow: hidden;
-      width: 60vw;
-      height: 80vh;
+      width: 95%;
+      margin: 10px;
+      max-height: 95vh;
     }
 
-    .modal-card-head, .modal-card-foot {
-      background: #F0F0F0;
+    /* Modal Size Variants */
+    .modal-card.is-small {
+      max-width: 400px;
+    }
+
+    .modal-card.is-medium {
+      max-width: 600px;
+    }
+
+    .modal-card.is-large {
+      max-width: 800px;
+    }
+
+    .modal-card.is-xlarge {
+      max-width: 1000px;
+    }
+
+    .modal-card.is-full {
+      width: 96vw;
+      max-width: 96vw;
+      height: 97vh;
+      max-height: 97vh;
+    }
+
+    @media screen and (max-width: 768px) {
+      .modal-card {
+        width: calc(100% - 20px) !important;
+        margin: 10px !important;
+        max-height: 95vh !important;
+      }
+
+      .modal-card-body {
+        padding: 1rem !important;
+      }
+
+      .modal-card-foot {
+        flex-direction: column !important;
+        gap: 0.5rem !important;
+        padding: 1rem !important;
+      }
+
+      .modal-card-foot .button {
+        width: 100% !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+      }
+
+      .button-group-right {
+        width: 100% !important;
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 0.5rem !important;
+        margin-left: 0 !important;
+      }
+
+      /* Stack Monaco on mobile */
+      #modal-monaco .is-flex {
+        flex-direction: column !important;
+      }
+
+      .monaco-file-browser {
+        width: 100% !important;
+        border-right: none !important;
+        border-bottom: var(--border-width) solid var(--border-black) !important;
+        height: 200px !important;
+        flex: none !important;
+      }
+    }
+
+    .modal-card-head,
+    .modal-card-foot {
+      background: #efe8ff;
       border-color: var(--border-black);
       border-width: var(--border-width);
       padding: 1rem 1.25rem;
@@ -428,7 +515,8 @@
     }
 
     /* Titles */
-    .title, .subtitle {
+    .title,
+    .subtitle {
       color: var(--text-primary);
     }
 
@@ -501,14 +589,39 @@
     }
 
     /* Utilities */
-    .text-muted { color: var(--text-secondary); }
-    .text-secondary { color: var(--text-secondary); }
-    .text-success { color: var(--neo-green); }
-    .text-warning { color: #b8860b; }
-    .text-info { color: var(--neo-blue); }
-    .has-text-small { font-size: 0.75rem; }
-    .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .is-family-monaco { font-family: 'Space Mono', monospace; }
+    .text-muted {
+      color: var(--text-secondary);
+    }
+
+    .text-secondary {
+      color: var(--text-secondary);
+    }
+
+    .text-success {
+      color: var(--neo-green);
+    }
+
+    .text-warning {
+      color: #b8860b;
+    }
+
+    .text-info {
+      color: var(--neo-blue);
+    }
+
+    .has-text-small {
+      font-size: 0.75rem;
+    }
+
+    .truncate {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .is-family-monaco {
+      font-family: 'Space Mono', monospace;
+    }
 
     /* File Browser */
     .file-item {
@@ -555,10 +668,24 @@
       pointer-events: auto;
     }
 
-    #toast.is-info { background: var(--neo-blue); color: white; }
-    #toast.is-success { background: #6B8E6B; color: white; }
-    #toast.is-warning { background: #D4A574; }
-    #toast.is-danger { background: var(--neo-red); color: white; }
+    #toast.is-info {
+      background: var(--neo-blue);
+      color: white;
+    }
+
+    #toast.is-success {
+      background: #6B8E6B;
+      color: white;
+    }
+
+    #toast.is-warning {
+      background: #D4A574;
+    }
+
+    #toast.is-danger {
+      background: var(--neo-red);
+      color: white;
+    }
 
     /* Notification class for toast */
     .notification {
@@ -590,8 +717,13 @@
     }
 
     @keyframes neo-spin {
-      from { transform: rotate(0deg); }
-      to { transform: rotate(360deg); }
+      from {
+        transform: rotate(0deg);
+      }
+
+      to {
+        transform: rotate(360deg);
+      }
     }
 
     /* Section spacing */
@@ -613,9 +745,17 @@
     }
 
     /* Accent colors for text */
-    .has-text-success { color: var(--neo-green); }
-    .has-text-warning { color: #b8860b; }
-    .has-text-info { color: var(--neo-blue); }
+    .has-text-success {
+      color: var(--neo-green);
+    }
+
+    .has-text-warning {
+      color: #b8860b;
+    }
+
+    .has-text-info {
+      color: var(--neo-blue);
+    }
 
     /* Tags alignment fix */
     .level-item {
@@ -897,6 +1037,7 @@
     }
   </style>
 </head>
+
 <body>
   <!-- Navigation -->
   <nav class="navbar" role="navigation" aria-label="main navigation">
@@ -940,11 +1081,9 @@
                 <span>PROJECTS</span>
               </span>
             </button>
-            <button id="openTaskModal" class="button is-small is-accent">
-              <span class="button-icon-text">
-                <i class="bx bx-plus"></i>
-                <span>ADD TASK</span>
-              </span>
+            <button class="button is-small" onclick="openColumnsModal()">
+              <span class="icon"><i class="bx bx-columns"></i></span>
+              <span>Edit Columns</span>
             </button>
             <button id="openBoardModal" class="button is-small">
               <span class="button-icon-text">
@@ -976,7 +1115,7 @@
   <!-- Create Board Modal -->
   <div id="modal-board" class="modal">
     <div class="modal-background" data-close="modal-board"></div>
-    <div class="modal-card" style="width: 400px;">
+    <div class="modal-card is-small">
       <header class="modal-card-head">
         <p class="modal-card-title">CREATE BOARD</p>
         <button class="delete" data-close="modal-board" aria-label="close"></button>
@@ -1001,7 +1140,7 @@
   <!-- Projects Modal -->
   <div id="modal-projects" class="modal">
     <div class="modal-background" data-close="modal-projects"></div>
-    <div class="modal-card" style="width: 600px;">
+    <div class="modal-card is-medium">
       <header class="modal-card-head">
         <p class="modal-card-title">PROJECTS</p>
         <button class="delete" data-close="modal-projects" aria-label="close"></button>
@@ -1023,7 +1162,7 @@
   <!-- Add/Edit Project Modal -->
   <div id="modal-project" class="modal">
     <div class="modal-background" data-close="modal-project"></div>
-    <div class="modal-card" style="width: 500px;">
+    <div class="modal-card is-medium">
       <header class="modal-card-head">
         <p class="modal-card-title" id="projectModalTitle">ADD PROJECT</p>
         <button class="delete" data-close="modal-project" aria-label="close"></button>
@@ -1040,7 +1179,8 @@
           <label class="label">PROJECT PATH</label>
           <div class="control has-icons-right">
             <input id="projectPath" class="input" type="text" placeholder="/path/to/project">
-            <span class="icon is-small is-right" style="cursor: pointer; pointer-events: auto;" onclick="browseProjectPath()">
+            <span class="icon is-small is-right" style="cursor: pointer; pointer-events: auto;"
+              onclick="browseProjectPath()">
               <i class="bx bx-folder-open"></i>
             </span>
           </div>
@@ -1059,7 +1199,7 @@
   <!-- Edit Board Modal -->
   <div id="modal-edit-board" class="modal">
     <div class="modal-background" data-close="modal-edit-board"></div>
-    <div class="modal-card" style="width: 600px;">
+    <div class="modal-card is-medium">
       <header class="modal-card-head">
         <p class="modal-card-title">EDIT BOARD</p>
         <button class="delete" data-close="modal-edit-board" aria-label="close"></button>
@@ -1088,7 +1228,8 @@
         <div class="field">
           <label class="label">OR TRANSFER INDIVIDUAL TASKS</label>
           <div class="control">
-            <div id="boardTasksList" style="max-height: 200px; overflow-y: auto; border: 2px solid var(--border-black); border-radius: 6px; padding: 0.5rem; background: #F8F8F8;">
+            <div id="boardTasksList"
+              style="max-height: 200px; overflow-y: auto; border: 2px solid var(--border-black); border-radius: 6px; padding: 0.5rem; background: #F8F8F8;">
               <p class="text-muted">LOADING TASKS...</p>
             </div>
           </div>
@@ -1106,13 +1247,14 @@
   <!-- Columns Management Modal -->
   <div id="modal-columns" class="modal">
     <div class="modal-background" data-close="modal-columns"></div>
-    <div class="modal-card" style="width: 700px; height: 80vh;">
+    <div class="modal-card is-large">
       <header class="modal-card-head">
         <p class="modal-card-title">MANAGE COLUMNS</p>
         <button class="delete" data-close="modal-columns" aria-label="close"></button>
       </header>
       <section class="modal-card-body">
-        <div id="columnsList" style="max-height: calc(80vh - 180px); overflow-y: auto; border: 1px solid var(--border-black); border-radius: 6px; padding: 0.5rem; background: #F8F8F8;">
+        <div id="columnsList"
+          style="max-height: calc(80vh - 180px); overflow-y: auto; border: 1px solid var(--border-black); border-radius: 6px; padding: 0.5rem; background: #F8F8F8;">
           <!-- Columns will be rendered here -->
         </div>
       </section>
@@ -1132,7 +1274,7 @@
   <!-- Add/Edit Task Modal -->
   <div id="modal-task" class="modal">
     <div class="modal-background" data-close="modal-task"></div>
-    <div class="modal-card" style="width: 500px;">
+    <div class="modal-card is-medium">
       <header class="modal-card-head">
         <p class="modal-card-title" id="taskModalTitle">ADD TASK</p>
         <button class="delete" data-close="modal-task" aria-label="close"></button>
@@ -1142,7 +1284,8 @@
         <div class="field">
           <label class="label">PROJECT</label>
           <div class="control">
-            <input id="taskProjectSelect" class="input" type="text" list="project-list" placeholder="SELECT OR TYPE PROJECT NAME...">
+            <input id="taskProjectSelect" class="input" type="text" list="project-list"
+              placeholder="SELECT OR TYPE PROJECT NAME...">
             <datalist id="project-list">
               <!-- Options populated dynamically -->
             </datalist>
@@ -1204,7 +1347,7 @@
   <!-- Task Detail Modal -->
   <div id="modal-task-detail" class="modal">
     <div class="modal-background" data-close="modal-task-detail"></div>
-    <div class="modal-card" style="width: 80vw; height: 80vh;">
+    <div class="modal-card is-xlarge">
       <header class="modal-card-head">
         <p class="modal-card-title" id="taskDetailTitle">TASK DETAILS</p>
         <button class="delete" data-close="modal-task-detail" aria-label="close"></button>
@@ -1250,7 +1393,8 @@
                 <span>Paste</span>
               </button>
             </div>
-            <p class="help is-size-7">Type directly into the terminal. Use Ctrl+Shift+V to paste from clipboard, or click the Paste button.</p>
+            <p class="help is-size-7">Type directly into the terminal. Use Ctrl+Shift+V to paste from clipboard, or
+              click the Paste button.</p>
           </div>
         </div>
       </section>
@@ -1269,7 +1413,7 @@
   <!-- Monaco Editor Modal -->
   <div id="modal-monaco" class="modal">
     <div class="modal-background" data-close="modal-monaco"></div>
-    <div class="modal-card" style="width: 96vw; height: 97vh;">
+    <div class="modal-card is-full">
       <header class="modal-card-head">
         <p class="modal-card-title">CODE EDITOR</p>
         <button class="delete" data-close="modal-monaco" aria-label="close"></button>
@@ -1361,4 +1505,5 @@
   <script src="api.js" defer></script>
   <script src="app.js" defer></script>
 </body>
+
 </html>
