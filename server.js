@@ -3,6 +3,8 @@ const http = require('http');
 const WebSocket = require('ws');
 const cors = require('cors');
 const bodyParser = require('body-parser');
+const compression = require('compression');
+const rateLimit = require('express-rate-limit');
 const fs = require('fs').promises;
 const fsSync = require('fs');
 const path = require('path');
@@ -103,8 +105,66 @@ function isValidPath(targetPath, basePath = null) {
 
 // Middleware
 app.use(cors());
-app.use(bodyParser.json());
-app.use(express.static('public'));
+
+// Compression middleware for response size reduction (production optimization)
+app.use(compression({
+  filter: (req, res) => {
+    if (req.headers['x-no-compression']) {
+      return false;
+    }
+    return compression.filter(req, res);
+  },
+  level: 6,
+  threshold: 1024 // Only compress responses larger than 1KB
+}));
+
+// Rate limiting for API routes (security optimization)
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 1000, // Limit each IP to 1000 requests per windowMs
+  message: { error: 'Too many requests from this IP, please try again later' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  // Skip rate limiting for WebSocket upgrade requests
+  skip: (req) => req.headers.upgrade?.toLowerCase() === 'websocket'
+});
+
+// Apply rate limiting to API routes only
+app.use('/api/', apiLimiter);
+
+app.use(bodyParser.json({ limit: '10mb' })); // Add size limit for security
+app.use(express.static('public', {
+  maxAge: '1h', // Cache static files for 1 hour
+  etag: true,
+  lastModified: true
+}));
+
+// Request ID tracking for debugging
+app.use((req, res, next) => {
+  req.id = crypto.randomBytes(16).toString('hex');
+  res.setHeader('X-Request-ID', req.id);
+  next();
+});
+
+// Error handling middleware (must be after routes, but defined here for reference)
+app.use((err, req, res, next) => {
+  console.error(`[ERROR] Request ID: ${req.id}`, err);
+
+  // Handle specific error types
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Invalid JSON in request body' });
+  }
+
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Request body too large' });
+  }
+
+  // Default error response
+  res.status(err.status || 500).json({
+    error: err.message || 'Internal server error',
+    requestId: req.id
+  });
+});
 
 // ============================================
 // Data Management
@@ -2259,9 +2319,69 @@ app.get('/api/boards/:id', (req, res) => {
 // Restore live servers state on startup
 restoreLiveServers();
 
+// ============================================
+// Graceful Shutdown Handling
+// ============================================
+
+const shutdownTimeout = 10000; // 10 seconds to complete graceful shutdown
+let isShuttingDown = false;
+
+function gracefulShutdown(signal) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+
+  console.log(`\n${signal} received. Starting graceful shutdown...`);
+
+  // Stop accepting new connections
+  server.close(() => {
+    console.log('HTTP server closed');
+
+    // Close WebSocket server
+    wss.close(() => {
+      console.log('WebSocket server closed');
+
+      // Kill all active pty processes
+      for (const [taskId, ptyProcess] of activePtyProcesses) {
+        try {
+          ptyProcess.kill();
+          console.log(`Killed pty process for task: ${taskId}`);
+        } catch (e) {
+          // Ignore errors
+        }
+      }
+
+      console.log('Graceful shutdown completed');
+      process.exit(0);
+    });
+  });
+
+  // Force shutdown after timeout
+  setTimeout(() => {
+    console.error('Forced shutdown after timeout');
+    process.exit(1);
+  }, shutdownTimeout);
+}
+
+// Handle shutdown signals
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+
+// Handle uncaught exceptions
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught Exception:', err);
+  gracefulShutdown('uncaughtException');
+});
+
+// Handle unhandled promise rejections
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('Unhandled Rejection at:', promise, 'reason:', reason);
+  // Don't shutdown on unhandled rejection, just log it
+});
+
 // Start server
 server.listen(PORT, HOST, () => {
   console.log(`\n🚀 TruthBoard v2 server running on http://${HOST}:${PORT}`);
   console.log(`📁 Data: ${BOARDS_FILE}`);
-  console.log(`🖥️  Terminal WebSocket: ws://${HOST}:${PORT}/terminal?taskId=<task-id>\n`);
+  console.log(`🖥️  Terminal WebSocket: ws://${HOST}:${PORT}/terminal?taskId=<task-id>`);
+  console.log(`⚡ Production optimizations enabled\n`);
 });

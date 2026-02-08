@@ -6,15 +6,70 @@ const DEBUG = false;
 
 // DOM element cache for frequently accessed elements (performance optimization)
 const domCache = {
+  _cache: {},
+  _fragments: {}, // Cache for DocumentFragments
+
   get: function (id) {
-    if (!this._cache) this._cache = {};
     if (!this._cache[id]) {
       this._cache[id] = document.getElementById(id);
     }
     return this._cache[id];
   },
+
+  // Batch DOM queries to prevent layout thrashing
+  batchGet: function (...ids) {
+    const results = {};
+    // First pass: collect all elements
+    ids.forEach(id => {
+      if (!this._cache[id]) {
+        this._cache[id] = document.getElementById(id);
+      }
+      results[id] = this._cache[id];
+    });
+    return results;
+  },
+
   clear: function () {
     this._cache = {};
+    this._fragments = {};
+  }
+};
+
+// Layout manager to prevent layout thrashing
+const layoutManager = {
+  reads: [],
+  writes: [],
+  scheduled: false,
+
+  read(fn) {
+    this.reads.push(fn);
+    if (!this.scheduled) {
+      this.scheduled = true;
+      requestAnimationFrame(() => this.flush());
+    }
+    return this;
+  },
+
+  write(fn) {
+    this.writes.push(fn);
+    if (!this.scheduled) {
+      this.scheduled = true;
+      requestAnimationFrame(() => this.flush());
+    }
+    return this;
+  },
+
+  flush() {
+    this.scheduled = false;
+    // Execute all reads first
+    const reads = this.reads.slice();
+    this.reads = [];
+    reads.forEach(fn => fn());
+
+    // Then execute all writes
+    const writes = this.writes.slice();
+    this.writes = [];
+    writes.forEach(fn => fn());
   }
 };
 

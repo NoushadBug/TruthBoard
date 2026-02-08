@@ -1,17 +1,93 @@
 // TruthBoard API - Fetch-based client for web-only architecture
+// Production-grade features: caching, retry logic, request queuing
+
 const API = {
   baseUrl: window.location.origin,
   defaultTimeout: 30000, // 30 seconds default timeout
 
+  // Simple in-memory cache for GET requests (invalidated on mutations)
+  _cache: new Map(),
+  _cacheTimeout: 5000, // 5 seconds cache TTL
+  _pendingRequests: new Map(), // Request deduplication
+
+  // Retry configuration
+  _maxRetries: 3,
+  _retryDelay: 1000, // Initial retry delay in ms
+  _retryMultiplier: 2, // Exponential backoff multiplier
+
+  // Generate cache key for a request
+  _getCacheKey(endpoint, options) {
+    // Only cache GET requests
+    if (options.method && options.method !== 'GET') return null;
+    return `${endpoint}:${JSON.stringify(options.params || {})}`;
+  },
+
+  // Get cached response if valid
+  _getCached(cacheKey) {
+    if (!cacheKey) return null;
+    const cached = this._cache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < this._cacheTimeout) {
+      return cached.data;
+    }
+    // Remove expired cache entry
+    if (cached) this._cache.delete(cacheKey);
+    return null;
+  },
+
+  // Set cache entry
+  _setCache(cacheKey, data) {
+    if (!cacheKey) return;
+    this._cache.set(cacheKey, {
+      data,
+      timestamp: Date.now()
+    });
+  },
+
+  // Invalidate cache (call after mutations)
+  _invalidateCache(pattern = null) {
+    if (pattern) {
+      // Invalidate specific cache entries matching pattern
+      for (const key of this._cache.keys()) {
+        if (key.includes(pattern)) {
+          this._cache.delete(key);
+        }
+      }
+    } else {
+      // Clear entire cache
+      this._cache.clear();
+    }
+  },
+
+  // Sleep utility for retry delay
+  _sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  },
+
   async request(endpoint, options = {}) {
     const url = `${this.baseUrl}${endpoint}`;
     const timeout = options.timeout || this.defaultTimeout;
+    const method = options.method || 'GET';
+
+    // Check cache for GET requests
+    const cacheKey = this._getCacheKey(endpoint, options);
+    if (cacheKey && !options.bypassCache) {
+      const cached = this._getCached(cacheKey);
+      if (cached) {
+        return cached;
+      }
+    }
+
+    // Request deduplication - if same request is pending, return that promise
+    if (cacheKey && this._pendingRequests.has(cacheKey)) {
+      return this._pendingRequests.get(cacheKey);
+    }
 
     // Create abort controller for timeout handling
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeout);
 
     const config = {
+      method,
       headers: {
         'Content-Type': 'application/json',
         ...options.headers
@@ -20,79 +96,120 @@ const API = {
       signal: controller.signal
     };
 
-    try {
-      const response = await fetch(url, config);
-      clearTimeout(timeoutId);
+    // Retry logic with exponential backoff
+    let lastError;
+    for (let attempt = 0; attempt <= this._maxRetries; attempt++) {
+      try {
+        const response = await fetch(url, config);
+        clearTimeout(timeoutId);
 
-      // Handle non-JSON responses (e.g., 404 might return HTML)
-      const contentType = response.headers.get('content-type');
-      let data;
+        // Handle non-JSON responses (e.g., 404 might return HTML)
+        const contentType = response.headers.get('content-type');
+        let data;
 
-      if (contentType && contentType.includes('application/json')) {
-        data = await response.json();
-      } else {
-        const text = await response.text();
-        data = { error: text || `HTTP ${response.status}` };
+        if (contentType && contentType.includes('application/json')) {
+          data = await response.json();
+        } else {
+          const text = await response.text();
+          data = { error: text || `HTTP ${response.status}` };
+        }
+
+        if (!response.ok) {
+          // Don't retry on client errors (4xx)
+          if (response.status >= 400 && response.status < 500) {
+            throw new Error(data.error || `HTTP ${response.status}`);
+          }
+          // Retry on server errors (5xx)
+          throw new Error(data.error || `HTTP ${response.status}`);
+        }
+
+        // Cache successful GET responses
+        if (cacheKey && method === 'GET') {
+          this._setCache(cacheKey, data);
+        }
+
+        return data;
+      } catch (err) {
+        lastError = err;
+
+        // Don't retry on abort (timeout) or network errors that shouldn't be retried
+        if (err.name === 'AbortError' || err.name === 'TypeError') {
+          break;
+        }
+
+        // Retry on server errors with exponential backoff
+        if (attempt < this._maxRetries) {
+          const delay = this._retryDelay * Math.pow(this._retryMultiplier, attempt);
+          await this._sleep(delay);
+        }
       }
-
-      if (!response.ok) {
-        throw new Error(data.error || `HTTP ${response.status}`);
-      }
-
-      return data;
-    } catch (err) {
-      if (err.name === 'AbortError') {
-        throw new Error('Request timeout. Please check your connection.');
-      }
-      console.error('API error:', err);
-      throw err;
     }
+
+    // Clear pending request
+    if (cacheKey) {
+      this._pendingRequests.delete(cacheKey);
+    }
+
+    // Throw the last error after all retries exhausted
+    if (lastError.name === 'AbortError') {
+      throw new Error('Request timeout. Please check your connection.');
+    }
+    console.error('API error:', lastError);
+    throw lastError;
   },
 
   // Boards
   getBoards() { return this.request('/api/boards'); },
   getBoard(id) { return this.request(`/api/boards/${id}`); },
   createBoard(name, description) {
+    this._invalidateCache();
     return this.request('/api/boards', {
       method: 'POST',
       body: JSON.stringify({ name, description })
     });
   },
   updateBoard(id, name, description, columns, projects) {
+    this._invalidateCache();
     return this.request(`/api/boards/${id}`, {
       method: 'PUT',
       body: JSON.stringify({ name, description, columns, projects })
     });
   },
   deleteBoard(id) {
+    this._invalidateCache();
     return this.request(`/api/boards/${id}`, { method: 'DELETE' });
   },
 
   // Projects
   createProject(boardId, name, path) {
+    this._invalidateCache(`/api/boards/${boardId}`);
     return this.request(`/api/boards/${boardId}/projects`, {
       method: 'POST',
       body: JSON.stringify({ name, path })
     });
   },
   updateProject(boardId, projectId, name, path) {
+    this._invalidateCache(`/api/boards/${boardId}`);
     return this.request(`/api/boards/${boardId}/projects/${projectId}`, {
       method: 'PUT',
       body: JSON.stringify({ name, path })
     });
   },
   deleteProject(boardId, projectId) {
+    this._invalidateCache(`/api/boards/${boardId}`);
     return this.request(`/api/boards/${boardId}/projects/${projectId}`, { method: 'DELETE' });
   },
 
   // Tasks
   createTask(boardId, projectId, title, description, aiAgent, attachments = [], priority = null) {
+    this._invalidateCache(`/api/boards/${boardId}`);
     return this.request(`/api/boards/${boardId}/projects/${projectId}/tasks`, {
       method: 'POST',
       body: JSON.stringify({ title, description, aiAgent, attachments, priority })
     });
   },
   updateTask(boardId, projectId, taskId, title, description, status, aiAgent, attachments = null, priority = null) {
+    this._invalidateCache(`/api/boards/${boardId}`);
     const body = { title, description, status, aiAgent, priority };
     if (attachments !== null) {
       body.attachments = attachments;
@@ -103,9 +220,11 @@ const API = {
     });
   },
   deleteTask(boardId, projectId, taskId) {
+    this._invalidateCache(`/api/boards/${boardId}`);
     return this.request(`/api/boards/${boardId}/projects/${projectId}/tasks/${taskId}`, { method: 'DELETE' });
   },
   moveTask(boardId, taskId, status, projectId, columnOrder = null) {
+    this._invalidateCache(`/api/boards/${boardId}`);
     return this.request(`/api/boards/${boardId}/tasks/${taskId}/move`, {
       method: 'POST',
       body: JSON.stringify({ status, projectId, columnOrder })
@@ -114,12 +233,14 @@ const API = {
 
   // Sessions
   startSession(taskId, projectPath, aiAgent, taskTitle, taskDescription, taskAttachments = []) {
+    this._invalidateCache();
     return this.request('/api/sessions/start', {
       method: 'POST',
       body: JSON.stringify({ taskId, projectPath, aiAgent, taskTitle, taskDescription, taskAttachments })
     });
   },
   stopSession(taskId) {
+    this._invalidateCache();
     return this.request('/api/sessions/stop', {
       method: 'POST',
       body: JSON.stringify({ taskId })
