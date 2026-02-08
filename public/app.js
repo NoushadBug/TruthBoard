@@ -3176,7 +3176,6 @@ function toggleTheme() {
   const currentTheme = getCurrentTheme();
   const newTheme = currentTheme === THEMES.LIGHT ? THEMES.DARK : THEMES.LIGHT;
   applyTheme(newTheme);
-  showToast(`Switched to ${newTheme === THEMES.DARK ? 'dark' : 'light'} theme`, 'success');
 }
 
 // Initialize theme on page load

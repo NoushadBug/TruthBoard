@@ -108,14 +108,14 @@
   --text-muted: #888888;
 
   /* Gradient backgrounds - dark mode */
-  --gradient-bg-1: rgba(30, 30, 50, 0.6);
-  --gradient-bg-2: rgba(25, 40, 45, 0.5);
+  --gradient-bg-1: rgba(26, 26, 46, 0.8);
+  --gradient-bg-2: rgba(22, 33, 62, 0.7);
 
   /* Grid overlay - dark mode */
-  --grid-line-opacity: 0.08;
-  --gradient-overlay-1: rgba(50, 50, 70, 0.5);
-  --gradient-overlay-2: rgba(40, 40, 60, 0.4);
-  --gradient-overlay-3: rgba(30, 30, 50, 0.3);
+  --grid-line-opacity: 0.06;
+  --gradient-overlay-1: rgba(60, 50, 80, 0.4);
+  --gradient-overlay-2: rgba(50, 45, 70, 0.3);
+  --gradient-overlay-3: rgba(40, 40, 60, 0.25);
 
   /* Specialized backgrounds - dark mode */
   --column-bg-todo: #4a2020;
@@ -222,11 +222,6 @@ body {
   transition: background 0.3s ease, color 0.3s ease;
 }
 
-[data-theme="dark"] html,
-[data-theme="dark"] body {
-  background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #1a1a2e 100%);
-}
-
 /* Graph-styled gradient ash background */
 body::before {
   content: '';
@@ -251,7 +246,7 @@ body::before {
 }
 
 [data-theme="dark"] body::before {
-  opacity: 0.6;
+  opacity: 0.85;
 }
 
 /* Navbar */
