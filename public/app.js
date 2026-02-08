@@ -3471,6 +3471,18 @@ waitForDependencies();
 const waitingTaskJitterState = new Map(); // taskId -> { notWaitingCount: number }
 const MAX_JITTER_POLLS = 5; // Number of "not waiting" polls before removing indicator
 
+// Audio alert for session toasts
+function playAlertSound() {
+  const audio = document.getElementById('alert-audio');
+  if (audio) {
+    // Reset and play the audio
+    audio.currentTime = 0;
+    audio.play().catch(err => {
+      debugLog('Failed to play alert sound:', err);
+    });
+  }
+}
+
 // Custom Toast with Action Button
 function showActionToast(message, actionLabel, onAction, taskId = null) {
   const container = document.getElementById('toast-container');
@@ -3501,6 +3513,9 @@ function showActionToast(message, actionLabel, onAction, taskId = null) {
   }
 
   container.appendChild(toast);
+
+  // Play alert sound for action toasts (terminal session alerts)
+  playAlertSound();
 
   // Auto dismiss after 10s
   setTimeout(() => {
