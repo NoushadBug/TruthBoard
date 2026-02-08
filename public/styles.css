@@ -1128,6 +1128,11 @@ kbd {
   flex-wrap: wrap;
 }
 
+/* Override Bulma's buttons margin */
+.buttons:not(:last-child) {
+  margin-bottom: 0 !important;
+}
+
 /* Icon with text buttons */
 .button-icon-text {
   display: inline-flex;
