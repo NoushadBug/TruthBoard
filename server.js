@@ -3,11 +3,13 @@ const http = require('http');
 const WebSocket = require('ws');
 const cors = require('cors');
 const bodyParser = require('body-parser');
-const fs = require('fs');
+const fs = require('fs').promises;
+const fsSync = require('fs');
 const path = require('path');
 const { exec, spawn, execSync } = require('child_process');
 const pty = require('node-pty');
 const crypto = require('crypto');
+const util = require('util');
 
 const app = express();
 const server = http.createServer(app);
@@ -21,16 +23,82 @@ const LOGS_DIR = path.join(DATA_DIR, 'logs');
 const ATTACHMENTS_DIR = path.join(DATA_DIR, 'attachments');
 
 // Ensure data directory exists
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+if (!fsSync.existsSync(DATA_DIR)) {
+  fsSync.mkdirSync(DATA_DIR, { recursive: true });
 }
 // Ensure logs directory exists
-if (!fs.existsSync(LOGS_DIR)) {
-  fs.mkdirSync(LOGS_DIR, { recursive: true });
+if (!fsSync.existsSync(LOGS_DIR)) {
+  fsSync.mkdirSync(LOGS_DIR, { recursive: true });
 }
 // Ensure attachments directory exists
-if (!fs.existsSync(ATTACHMENTS_DIR)) {
-  fs.mkdirSync(ATTACHMENTS_DIR, { recursive: true });
+if (!fsSync.existsSync(ATTACHMENTS_DIR)) {
+  fsSync.mkdirSync(ATTACHMENTS_DIR, { recursive: true });
+}
+
+// ============================================
+// Optimization: Cache & Compiled Patterns
+// ============================================
+
+// Simple in-memory cache for boards (invalidated on write)
+let boardsCache = null;
+let boardsCacheTime = 0;
+const CACHE_TTL = 1000; // 1 second cache
+
+// Compiled regex patterns (reused instead of recompiling)
+const REGEX_PATTERNS = {
+  IMG_TAG: /<img[^>]+src=["']([^"']+)["'][^>]*>/gi,
+  BASE64_IMAGE: /^data:image\/([a-zA-Z]+);base64,(.+)$/,
+  HTML_TAGS_TO_REMOVE: /<[^>]+>/g,
+  HTML_BOLD: /<(?:strong|b)[^>]*>/gi,
+  HTML_BOLD_CLOSE: /<\/(?:strong|b)>/gi,
+  HTML_ITALIC: /<(?:em|i)[^>]*>/gi,
+  HTML_ITALIC_CLOSE: /<\/(?:em|i)>/gi,
+  HTML_CODE: /<code[^>]*>/gi,
+  HTML_CODE_CLOSE: /<\/code>/gi,
+  HTML_PRE: /<pre[^>]*>/gi,
+  HTML_PRE_CLOSE: /<\/pre>/gi,
+  HTML_P: /<p[^>]*>/gi,
+  HTML_P_CLOSE: /<\/p>/gi,
+  HTML_BR: /<br\s*\/?>/gi,
+  HTML_LIST: /<(?:ul|ol)[^>]*>/gi,
+  HTML_LIST_CLOSE: /<\/(?:ul|ol)>/gi,
+  HTML_LI: /<li[^>]*>/gi,
+  HTML_LI_CLOSE: /<\/li>/gi,
+  HTML_H1: /<h1[^>]*>/gi,
+  HTML_H1_CLOSE: /<\/h1>/gi,
+  HTML_H2: /<h2[^>]*>/gi,
+  HTML_H2_CLOSE: /<\/h2>/gi,
+  HTML_H3: /<h3[^>]*>/gi,
+  HTML_H3_CLOSE: /<\/h3>/gi,
+  HTML_BLOCKQUOTE: /<blockquote[^>]*>/gi,
+  HTML_BLOCKQUOTE_CLOSE: /<\/blockquote>/gi,
+  HTML_ANCHOR: /<a[^>]+href=["']([^"']+)["'][^>]*>([^<]+)<\/a>/gi,
+  HTML_ENTITY: /&(?:nbsp|amp|lt|gt|quot);/g,
+  TASK_ATTACHMENT_PREFIX: new RegExp(`img-.*-`)
+};
+
+// Utility: Check if cache is valid
+function isCacheValid() {
+  return boardsCache !== null && (Date.now() - boardsCacheTime) < CACHE_TTL;
+}
+
+// Utility: Invalidate cache
+function invalidateCache() {
+  boardsCache = null;
+  boardsCacheTime = 0;
+}
+
+// Utility: Safe path validation (prevent directory traversal)
+function isValidPath(targetPath, basePath = null) {
+  const resolved = path.resolve(targetPath);
+  // Prevent directory traversal attacks
+  if (resolved.includes('..')) return false;
+  // If base path provided, ensure target is within it
+  if (basePath) {
+    const baseResolved = path.resolve(basePath);
+    return resolved.startsWith(baseResolved);
+  }
+  return true;
 }
 
 // Middleware
@@ -49,8 +117,13 @@ const DEFAULT_AI_CONFIG = {
 };
 
 function loadBoards() {
+  // Return cached data if valid
+  if (isCacheValid()) {
+    return boardsCache;
+  }
+
   try {
-    const content = fs.readFileSync(BOARDS_FILE, 'utf-8');
+    const content = fsSync.readFileSync(BOARDS_FILE, 'utf-8');
     const boards = JSON.parse(content);
     // Add session status to each task and migrate aiAgent if missing
     boards.forEach(board => {
@@ -109,6 +182,11 @@ function loadBoards() {
         ];
       }
     });
+
+    // Update cache
+    boardsCache = boards;
+    boardsCacheTime = Date.now();
+
     return boards;
   } catch (e) {
     return [];
@@ -116,7 +194,9 @@ function loadBoards() {
 }
 
 function saveBoards(boards) {
-  fs.writeFileSync(BOARDS_FILE, JSON.stringify(boards, null, 2));
+  fsSync.writeFileSync(BOARDS_FILE, JSON.stringify(boards, null, 2));
+  // Invalidate cache after save
+  invalidateCache();
 }
 
 function isSessionRunning(taskId) {
@@ -362,7 +442,7 @@ app.post('/api/boards/:boardId/projects', (req, res) => {
   }
 
   // Validate path exists
-  if (!fs.existsSync(projectPath)) {
+  if (!fsSync.existsSync(projectPath)) {
     return res.status(400).json({ error: 'Path does not exist' });
   }
 
@@ -405,7 +485,7 @@ app.put('/api/boards/:boardId/projects/:projectId', (req, res) => {
 
   if (name) project.name = name;
   if (projectPath) {
-    if (!fs.existsSync(projectPath)) {
+    if (!fsSync.existsSync(projectPath)) {
       return res.status(400).json({ error: 'Path does not exist' });
     }
     project.path = projectPath;
@@ -551,11 +631,11 @@ app.delete('/api/boards/:boardId/projects/:projectId/tasks/:taskId', (req, res) 
 
   // Delete all attachment files for this task
   try {
-    const allFiles = fs.readdirSync(ATTACHMENTS_DIR);
+    const allFiles = fsSync.readdirSync(ATTACHMENTS_DIR);
     allFiles.forEach(file => {
       if (file.includes(`img-${taskId.replace('task-', '')}-`) || file.startsWith(`img-${taskId.replace('task-', '')}-`)) {
         try {
-          fs.unlinkSync(path.join(ATTACHMENTS_DIR, file));
+          fsSync.unlinkSync(path.join(ATTACHMENTS_DIR, file));
           console.log('[ATTACHMENT] Deleted attachment on task removal:', file);
         } catch (e) {
           console.error('[ATTACHMENT] Error deleting attachment:', e);
@@ -725,7 +805,7 @@ function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', t
   const sessionName = `truthB-${taskId}`;
 
   // Validate path
-  if (!fs.existsSync(projectPath)) {
+  if (!fsSync.existsSync(projectPath)) {
     throw new Error(`Path does not exist: ${projectPath}`);
   }
 
@@ -798,9 +878,8 @@ function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', t
           // Process description - convert HTML to markdown-like format
           let processedDescription = taskDescription || '';
 
-          // Convert HTML img tags to markdown image syntax
-          // This keeps images visible to Claude while maintaining readability
-          processedDescription = processedDescription.replace(/<img[^>]+src=["']([^"']+)["'][^>]*>/gi, (match, src) => {
+          // Convert HTML img tags to markdown image syntax (using compiled regex)
+          processedDescription = processedDescription.replace(REGEX_PATTERNS.IMG_TAG, (match, src) => {
             // Check if it's a base64 image
             if (src.startsWith('data:image/')) {
               return '[Image: Base64 encoded - not directly viewable in terminal]';
@@ -812,26 +891,23 @@ function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', t
             return `[Image: ${src}]`;
           });
 
-          // Convert other HTML tags to plain text equivalents
+          // Convert other HTML tags to plain text equivalents (using compiled regex)
           processedDescription = processedDescription
-            .replace(/<strong[^>]*>/gi, '**').replace(/<\/strong>/gi, '**')
-            .replace(/<b[^>]*>/gi, '**').replace(/<\/b>/gi, '**')
-            .replace(/<em[^>]*>/gi, '*').replace(/<\/em>/gi, '*')
-            .replace(/<i[^>]*>/gi, '*').replace(/<\/i>/gi, '*')
-            .replace(/<code[^>]*>/gi, '`').replace(/<\/code>/gi, '`')
-            .replace(/<pre[^>]*>/gi, '```\n').replace(/<\/pre>/gi, '\n```')
-            .replace(/<p[^>]*>/gi, '\n').replace(/<\/p>/gi, '\n')
-            .replace(/<br\s*\/?>/gi, '\n')
-            .replace(/<ul[^>]*>/gi, '\n').replace(/<\/ul>/gi, '\n')
-            .replace(/<ol[^>]*>/gi, '\n').replace(/<\/ol>/gi, '\n')
-            .replace(/<li[^>]*>/gi, '• ').replace(/<\/li>/gi, '\n')
-            .replace(/<h1[^>]*>/gi, '\n# ').replace(/<\/h1>/gi, '\n')
-            .replace(/<h2[^>]*>/gi, '\n## ').replace(/<\/h2>/gi, '\n')
-            .replace(/<h3[^>]*>/gi, '\n### ').replace(/<\/h3>/gi, '\n')
-            .replace(/<blockquote[^>]*>/gi, '> ').replace(/<\/blockquote>/gi, '\n')
-            .replace(/<a[^>]+href=["']([^"']+)["'][^>]*>([^<]+)<\/a>/gi, '[$2]($1)')
+            .replace(REGEX_PATTERNS.HTML_BOLD, '**').replace(REGEX_PATTERNS.HTML_BOLD_CLOSE, '**')
+            .replace(REGEX_PATTERNS.HTML_ITALIC, '*').replace(REGEX_PATTERNS.HTML_ITALIC_CLOSE, '*')
+            .replace(REGEX_PATTERNS.HTML_CODE, '`').replace(REGEX_PATTERNS.HTML_CODE_CLOSE, '`')
+            .replace(REGEX_PATTERNS.HTML_PRE, '```\n').replace(REGEX_PATTERNS.HTML_PRE_CLOSE, '\n```')
+            .replace(REGEX_PATTERNS.HTML_P, '\n').replace(REGEX_PATTERNS.HTML_P_CLOSE, '\n')
+            .replace(REGEX_PATTERNS.HTML_BR, '\n')
+            .replace(REGEX_PATTERNS.HTML_LIST, '\n').replace(REGEX_PATTERNS.HTML_LIST_CLOSE, '\n')
+            .replace(REGEX_PATTERNS.HTML_LI, '• ').replace(REGEX_PATTERNS.HTML_LI_CLOSE, '\n')
+            .replace(REGEX_PATTERNS.HTML_H1, '\n# ').replace(REGEX_PATTERNS.HTML_H1_CLOSE, '\n')
+            .replace(REGEX_PATTERNS.HTML_H2, '\n## ').replace(REGEX_PATTERNS.HTML_H2_CLOSE, '\n')
+            .replace(REGEX_PATTERNS.HTML_H3, '\n### ').replace(REGEX_PATTERNS.HTML_H3_CLOSE, '\n')
+            .replace(REGEX_PATTERNS.HTML_BLOCKQUOTE, '> ').replace(REGEX_PATTERNS.HTML_BLOCKQUOTE_CLOSE, '\n')
+            .replace(REGEX_PATTERNS.HTML_ANCHOR, '[$2]($1)')
             .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
-            .replace(/<[^>]+>/g, '') // Remove any remaining HTML tags
+            .replace(REGEX_PATTERNS.HTML_TAGS_TO_REMOVE, '') // Remove any remaining HTML tags
             .trim();
 
           if (processedDescription) {
@@ -1023,9 +1099,9 @@ function monitorSessions() {
       }
 
       const logFile = path.join(LOGS_DIR, `${taskId}.log`);
-      if (fs.existsSync(logFile)) {
+      if (fsSync.existsSync(logFile)) {
         try {
-          const stats = fs.statSync(logFile);
+          const stats = fsSync.statSync(logFile);
           const lastActivity = stats.mtimeMs;
           const timeSinceActivity = Date.now() - lastActivity;
 
@@ -1163,7 +1239,7 @@ app.post('/api/vscode/open', (req, res) => {
     return res.status(400).json({ error: 'projectPath is required' });
   }
 
-  if (!fs.existsSync(projectPath)) {
+  if (!fsSync.existsSync(projectPath)) {
     return res.status(400).json({ error: 'Path does not exist' });
   }
 
@@ -1208,8 +1284,8 @@ app.get('/api/sessions/:taskId/logs', (req, res) => {
   const logFile = path.join(LOGS_DIR, `${taskId}.log`);
 
   try {
-    if (fs.existsSync(logFile)) {
-      const logs = fs.readFileSync(logFile, 'utf-8');
+    if (fsSync.existsSync(logFile)) {
+      const logs = fsSync.readFileSync(logFile, 'utf-8');
       res.json({ logs });
     } else {
       res.json({ logs: '' });
@@ -1773,10 +1849,10 @@ app.get('/api/folder/validate', (req, res) => {
   try {
     // Resolve to absolute path
     const absolutePath = path.resolve(targetPath);
-    const exists = fs.existsSync(absolutePath);
+    const exists = fsSync.existsSync(absolutePath);
 
     if (exists) {
-      const stats = fs.statSync(absolutePath);
+      const stats = fsSync.statSync(absolutePath);
       const isDirectory = stats.isDirectory();
       res.json({
         valid: true,
@@ -1806,12 +1882,12 @@ app.get('/api/folder/list', (req, res) => {
     return res.status(400).json({ error: 'Path is required' });
   }
 
-  if (!fs.existsSync(targetPath)) {
+  if (!fsSync.existsSync(targetPath)) {
     return res.status(404).json({ error: 'Path does not exist' });
   }
 
   try {
-    const entries = fs.readdirSync(targetPath, { withFileTypes: true });
+    const entries = fsSync.readdirSync(targetPath, { withFileTypes: true });
     const directories = entries
       .filter(entry => entry.isDirectory())
       .map(entry => ({
@@ -1843,24 +1919,24 @@ app.get('/api/files/read', (req, res) => {
   const { path: filePath } = req.query;
 
   console.log('[READ] Request path:', filePath);
-  console.log('[READ] Path exists:', fs.existsSync(filePath));
+  console.log('[READ] Path exists:', fsSync.existsSync(filePath));
 
   if (!filePath) {
     return res.status(400).json({ error: 'Path is required' });
   }
 
-  if (!fs.existsSync(filePath)) {
+  if (!fsSync.existsSync(filePath)) {
     console.log('[READ] File not found:', filePath);
     return res.status(404).json({ error: 'File not found' });
   }
 
   try {
-    const stats = fs.statSync(filePath);
+    const stats = fsSync.statSync(filePath);
     if (stats.isDirectory()) {
       return res.status(400).json({ error: 'Path is a directory, not a file' });
     }
 
-    const content = fs.readFileSync(filePath, 'utf-8');
+    const content = fsSync.readFileSync(filePath, 'utf-8');
     res.json({ content });
   } catch (e) {
     console.error('[READ] Error:', e);
@@ -1876,7 +1952,7 @@ app.post('/api/files/write', (req, res) => {
   }
 
   try {
-    fs.writeFileSync(filePath, content, 'utf-8');
+    fsSync.writeFileSync(filePath, content, 'utf-8');
     res.json({ success: true });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -1890,12 +1966,12 @@ app.get('/api/files/list', (req, res) => {
     return res.status(400).json({ error: 'Path is required' });
   }
 
-  if (!fs.existsSync(dirPath)) {
+  if (!fsSync.existsSync(dirPath)) {
     return res.status(404).json({ error: 'Path does not exist' });
   }
 
   try {
-    const stats = fs.statSync(dirPath);
+    const stats = fsSync.statSync(dirPath);
     if (!stats.isDirectory()) {
       return res.status(400).json({ error: 'Path is not a directory' });
     }
@@ -1904,7 +1980,7 @@ app.get('/api/files/list', (req, res) => {
     const shouldRecurse = recursive === 'true';
 
     function scanDirectory(currentPath, relativePath = '') {
-      const entries = fs.readdirSync(currentPath, { withFileTypes: true });
+      const entries = fsSync.readdirSync(currentPath, { withFileTypes: true });
 
       for (const entry of entries) {
         // Skip only node_modules for performance (hidden files now shown)
@@ -1913,7 +1989,7 @@ app.get('/api/files/list', (req, res) => {
         }
 
         const fullPath = path.join(currentPath, entry.name);
-        const entryStats = fs.statSync(fullPath);
+        const entryStats = fsSync.statSync(fullPath);
 
         files.push({
           name: entry.name,
@@ -1958,18 +2034,18 @@ app.post('/api/files/create', (req, res) => {
 
   try {
     if (type === 'directory') {
-      fs.mkdirSync(filePath, { recursive: true });
+      fsSync.mkdirSync(filePath, { recursive: true });
     } else {
       // Create parent directories if they don't exist
       const dir = path.dirname(filePath);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
+      if (!fsSync.existsSync(dir)) {
+        fsSync.mkdirSync(dir, { recursive: true });
       }
       // Create file with content
-      fs.writeFileSync(filePath, content || '', 'utf-8');
+      fsSync.writeFileSync(filePath, content || '', 'utf-8');
     }
     console.log('[CREATE] Success, file created:', filePath);
-    console.log('[CREATE] File exists after create:', fs.existsSync(filePath));
+    console.log('[CREATE] File exists after create:', fsSync.existsSync(filePath));
     res.json({ success: true, path: filePath });
   } catch (e) {
     console.error('[CREATE] Error:', e);
@@ -1989,16 +2065,16 @@ app.delete('/api/files/delete', (req, res) => {
   }
 
   try {
-    if (!fs.existsSync(filePath)) {
+    if (!fsSync.existsSync(filePath)) {
       console.log('[DELETE] File does not exist:', filePath);
       return res.status(404).json({ error: 'File not found' });
     }
 
-    const stats = fs.statSync(filePath);
+    const stats = fsSync.statSync(filePath);
     if (stats.isDirectory()) {
-      fs.rmSync(filePath, { recursive: true, force: true });
+      fsSync.rmSync(filePath, { recursive: true, force: true });
     } else {
-      fs.unlinkSync(filePath);
+      fsSync.unlinkSync(filePath);
     }
     console.log('[DELETE] Successfully deleted:', filePath);
     res.json({ success: true });
@@ -2017,11 +2093,11 @@ app.post('/api/files/rename', (req, res) => {
   }
 
   try {
-    if (!fs.existsSync(oldPath)) {
+    if (!fsSync.existsSync(oldPath)) {
       return res.status(404).json({ error: 'File not found' });
     }
 
-    fs.renameSync(oldPath, newPath);
+    fsSync.renameSync(oldPath, newPath);
     res.json({ success: true, path: newPath });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -2056,7 +2132,7 @@ app.post('/api/attachments/upload', (req, res) => {
     const filePath = path.join(ATTACHMENTS_DIR, filename);
 
     // Save the image
-    fs.writeFileSync(filePath, base64Data, 'base64');
+    fsSync.writeFileSync(filePath, base64Data, 'base64');
 
     // Return the relative path that can be used to serve the file
     const relativePath = `/api/attachments/file/${filename}`;
@@ -2080,7 +2156,7 @@ app.get('/api/attachments/file/:filename', (req, res) => {
   const { filename } = req.params;
   const filePath = path.join(ATTACHMENTS_DIR, filename);
 
-  if (!fs.existsSync(filePath)) {
+  if (!fsSync.existsSync(filePath)) {
     return res.status(404).json({ error: 'File not found' });
   }
 
@@ -2093,8 +2169,8 @@ app.delete('/api/attachments/file/:filename', (req, res) => {
   const filePath = path.join(ATTACHMENTS_DIR, filename);
 
   try {
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
+    if (fsSync.existsSync(filePath)) {
+      fsSync.unlinkSync(filePath);
       console.log('[ATTACHMENT] Deleted file:', filename);
     }
     res.json({ success: true });
@@ -2104,16 +2180,16 @@ app.delete('/api/attachments/file/:filename', (req, res) => {
   }
 });
 
-// Extract image paths from HTML description
+// Extract image paths from HTML description (using compiled regex)
 function extractImagePathsFromHtml(html) {
   const imagePaths = [];
   if (!html) return imagePaths;
 
-  // Match img tags with src attributes
-  const imgRegex = /<img[^>]+src=["']([^"']+)["'][^>]*>/gi;
+  // Reset regex state before use
+  REGEX_PATTERNS.IMG_TAG.lastIndex = 0;
   let match;
 
-  while ((match = imgRegex.exec(html)) !== null) {
+  while ((match = REGEX_PATTERNS.IMG_TAG.exec(html)) !== null) {
     const src = match[1];
 
     // Check if it's our attachment URL
@@ -2143,7 +2219,7 @@ function cleanupTaskAttachments(taskId, description) {
   // Get all files in attachments directory
   let allFiles = [];
   try {
-    allFiles = fs.readdirSync(ATTACHMENTS_DIR);
+    allFiles = fsSync.readdirSync(ATTACHMENTS_DIR);
   } catch (e) {
     return;
   }
@@ -2154,7 +2230,7 @@ function cleanupTaskAttachments(taskId, description) {
       const isStillUsed = currentAttachments.some(att => att.filename === file);
       if (!isStillUsed) {
         try {
-          fs.unlinkSync(path.join(ATTACHMENTS_DIR, file));
+          fsSync.unlinkSync(path.join(ATTACHMENTS_DIR, file));
           console.log('[ATTACHMENT] Cleaned up orphaned file:', file);
         } catch (e) {
           console.error('[ATTACHMENT] Error deleting file:', e);

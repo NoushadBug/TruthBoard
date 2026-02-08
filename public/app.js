@@ -18,6 +18,74 @@ const domCache = {
   }
 };
 
+// Resource manager for tracking event listeners and intervals (memory leak prevention)
+const resourceManager = {
+  eventListeners: [],
+  intervals: [],
+  timeouts: [],
+
+  addEventListener: function(element, event, handler, options) {
+    element.addEventListener(event, handler, options);
+    this.eventListeners.push({ element, event, handler, options });
+    return handler;
+  },
+
+  setInterval: function(callback, delay) {
+    const id = setInterval(callback, delay);
+    this.intervals.push(id);
+    return id;
+  },
+
+  setTimeout: function(callback, delay) {
+    const id = setTimeout(callback, delay);
+    this.timeouts.push(id);
+    return id;
+  },
+
+  cleanup: function() {
+    // Clear all event listeners
+    this.eventListeners.forEach(({ element, event, handler, options }) => {
+      element.removeEventListener(event, handler, options);
+    });
+    this.eventListeners = [];
+
+    // Clear all intervals
+    this.intervals.forEach(id => clearInterval(id));
+    this.intervals = [];
+
+    // Clear all timeouts
+    this.timeouts.forEach(id => clearTimeout(id));
+    this.timeouts = [];
+  }
+};
+
+// Debounce utility for performance optimization
+function debounce(func, wait, immediate = false) {
+  let timeout;
+  return function executedFunction(...args) {
+    const later = () => {
+      timeout = null;
+      if (!immediate) func.apply(this, args);
+    };
+    const callNow = immediate && !timeout;
+    clearTimeout(timeout);
+    timeout = setTimeout(later, wait);
+    if (callNow) func.apply(this, args);
+  };
+}
+
+// Throttle utility for high-frequency events
+function throttle(func, limit) {
+  let inThrottle;
+  return function(...args) {
+    if (!inThrottle) {
+      func.apply(this, args);
+      inThrottle = true;
+      setTimeout(() => inThrottle = false, limit);
+    }
+  };
+}
+
 function debugLog(...args) {
   if (DEBUG) console.log(...args);
 }
@@ -3140,22 +3208,47 @@ function initQuillEditor() {
   }
 }
 
-// Page unload cleanup - free all resources
+// Page unload cleanup - free all resources (consolidated cleanup function)
 window.addEventListener('beforeunload', () => {
   debugLog('Page unloading - cleaning up resources');
 
+  // Cleanup all tracked resources
+  resourceManager.cleanup();
+
   // Stop all intervals
+  if (state.sessionPollInterval) {
+    clearInterval(state.sessionPollInterval);
+    state.sessionPollInterval = null;
+  }
+
   if (state.taskDetail.updateInterval) {
     clearInterval(state.taskDetail.updateInterval);
+    state.taskDetail.updateInterval = null;
   }
 
   if (state.monaco.liveServerInterval) {
     clearInterval(state.monaco.liveServerInterval);
+    state.monaco.liveServerInterval = null;
   }
 
   // Close WebSocket connections
   if (state.xterm.ws) {
-    state.xterm.ws.close();
+    try {
+      state.xterm.ws.close();
+    } catch (e) {
+      // Ignore errors during cleanup
+    }
+    state.xterm.ws = null;
+  }
+
+  // Dispose xterm terminal
+  if (state.xterm.terminal) {
+    try {
+      state.xterm.terminal.dispose();
+    } catch (e) {
+      // Ignore disposal errors
+    }
+    state.xterm.terminal = null;
   }
 
   // Dispose Monaco editor
@@ -3165,16 +3258,11 @@ window.addEventListener('beforeunload', () => {
     } catch (e) {
       // Ignore disposal errors
     }
+    state.monaco.editor = null;
   }
 
-  // Dispose terminal
-  if (state.xterm.terminal) {
-    try {
-      state.xterm.terminal.dispose();
-    } catch (e) {
-      // Ignore disposal errors
-    }
-  }
+  // Clear DOM cache
+  domCache.clear();
 
   debugLog('Resource cleanup complete');
 });
@@ -3467,57 +3555,6 @@ document.addEventListener('keydown', async (e) => {
 
 // Store interval reference for cleanup
 state.sessionPollInterval = setInterval(pollSessionStatuses, 1000);
-
-// Clean up intervals on page unload to prevent memory leaks
-window.addEventListener('beforeunload', () => {
-  // Clear session polling interval
-  if (state.sessionPollInterval) {
-    clearInterval(state.sessionPollInterval);
-    state.sessionPollInterval = null;
-  }
-
-  // Clear task detail update interval
-  if (state.taskDetail.updateInterval) {
-    clearInterval(state.taskDetail.updateInterval);
-    state.taskDetail.updateInterval = null;
-  }
-
-  // Clear live server polling interval
-  if (state.monaco.liveServerInterval) {
-    clearInterval(state.monaco.liveServerInterval);
-    state.monaco.liveServerInterval = null;
-  }
-
-  // Close WebSocket connection
-  if (state.xterm.ws) {
-    try {
-      state.xterm.ws.close();
-    } catch (e) {
-      // Ignore errors during cleanup
-    }
-    state.xterm.ws = null;
-  }
-
-  // Dispose xterm terminal
-  if (state.xterm.terminal) {
-    try {
-      state.xterm.terminal.dispose();
-    } catch (e) {
-      // Ignore errors during cleanup
-    }
-    state.xterm.terminal = null;
-  }
-
-  // Dispose Monaco editor
-  if (state.monaco.editor) {
-    try {
-      state.monaco.editor.dispose();
-    } catch (e) {
-      // Ignore errors during cleanup
-    }
-    state.monaco.editor = null;
-  }
-});
 
 // Clean up intervals on visibility change (when tab is hidden)
 document.addEventListener('visibilitychange', () => {

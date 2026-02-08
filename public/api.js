@@ -1,20 +1,39 @@
 // TruthBoard API - Fetch-based client for web-only architecture
 const API = {
   baseUrl: window.location.origin,
+  defaultTimeout: 30000, // 30 seconds default timeout
 
   async request(endpoint, options = {}) {
     const url = `${this.baseUrl}${endpoint}`;
+    const timeout = options.timeout || this.defaultTimeout;
+
+    // Create abort controller for timeout handling
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeout);
+
     const config = {
       headers: {
         'Content-Type': 'application/json',
         ...options.headers
       },
-      ...options
+      ...options,
+      signal: controller.signal
     };
 
     try {
       const response = await fetch(url, config);
-      const data = await response.json();
+      clearTimeout(timeoutId);
+
+      // Handle non-JSON responses (e.g., 404 might return HTML)
+      const contentType = response.headers.get('content-type');
+      let data;
+
+      if (contentType && contentType.includes('application/json')) {
+        data = await response.json();
+      } else {
+        const text = await response.text();
+        data = { error: text || `HTTP ${response.status}` };
+      }
 
       if (!response.ok) {
         throw new Error(data.error || `HTTP ${response.status}`);
@@ -22,6 +41,9 @@ const API = {
 
       return data;
     } catch (err) {
+      if (err.name === 'AbortError') {
+        throw new Error('Request timeout. Please check your connection.');
+      }
       console.error('API error:', err);
       throw err;
     }
@@ -201,16 +223,9 @@ const API = {
 
   // Live Server
   startLiveServer(taskId, projectPath, startFile = null) {
-    console.log('[API] startLiveServer called with:', taskId, projectPath, startFile);
     return this.request('/api/live-server/start', {
       method: 'POST',
       body: JSON.stringify({ taskId, projectPath, startFile })
-    }).then(result => {
-      console.log('[API] startLiveServer result:', result);
-      return result;
-    }).catch(err => {
-      console.error('[API] startLiveServer error:', err);
-      throw err;
     });
   },
   stopLiveServer(taskId) {
@@ -236,5 +251,3 @@ const API = {
     });
   }
 };
-
-console.log('API loaded. Base URL:', API.baseUrl);
