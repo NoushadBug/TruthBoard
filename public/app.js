@@ -87,47 +87,6 @@ const layoutManager = {
   }
 };
 
-// Resource manager for tracking event listeners and intervals (memory leak prevention)
-const resourceManager = {
-  eventListeners: [],
-  intervals: [],
-  timeouts: [],
-
-  addEventListener: function(element, event, handler, options) {
-    element.addEventListener(event, handler, options);
-    this.eventListeners.push({ element, event, handler, options });
-    return handler;
-  },
-
-  setInterval: function(callback, delay) {
-    const id = setInterval(callback, delay);
-    this.intervals.push(id);
-    return id;
-  },
-
-  setTimeout: function(callback, delay) {
-    const id = setTimeout(callback, delay);
-    this.timeouts.push(id);
-    return id;
-  },
-
-  cleanup: function() {
-    // Clear all event listeners
-    this.eventListeners.forEach(({ element, event, handler, options }) => {
-      element.removeEventListener(event, handler, options);
-    });
-    this.eventListeners = [];
-
-    // Clear all intervals
-    this.intervals.forEach(id => clearInterval(id));
-    this.intervals = [];
-
-    // Clear all timeouts
-    this.timeouts.forEach(id => clearTimeout(id));
-    this.timeouts = [];
-  }
-};
-
 // Debounce utility for performance optimization
 function debounce(func, wait, immediate = false) {
   let timeout;
@@ -722,20 +681,14 @@ function renderColumn(status, title, color, totalColumns, index) {
   `;
 }
 
-// Helper function to strip HTML tags and truncate text safely (optimized with cached element)
-let _stripHtmlTempDiv = null;
+// Helper function to strip HTML tags and truncate text safely (memory-efficient)
 function stripHtmlAndTruncate(html, maxLength) {
   if (!html) return '';
 
-  // Reuse temporary div to reduce GC pressure
-  if (!_stripHtmlTempDiv) {
-    _stripHtmlTempDiv = document.createElement('div');
-    _stripHtmlTempDiv.style.display = 'none';
-    document.body.appendChild(_stripHtmlTempDiv);
-  }
-
-  _stripHtmlTempDiv.innerHTML = html;
-  const text = _stripHtmlTempDiv.textContent || _stripHtmlTempDiv.innerText || '';
+  // Use DOMParser - no need to append to DOM, more memory-efficient
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(html, 'text/html');
+  const text = doc.body.textContent || doc.body.innerText || '';
 
   // Truncate if needed
   if (text.length <= maxLength) return text;
@@ -2267,7 +2220,7 @@ async function loadMonaco() {
       }, 50);
 
       // Add timeout to prevent memory leak if loading never completes
-      setTimeout(() => {
+      const timeoutId = setTimeout(() => {
         clearInterval(checkInterval);
         if (!state.monaco.loaded) {
           console.error('[MONACO] Loading timeout - forcing resolve');
@@ -2275,6 +2228,13 @@ async function loadMonaco() {
           resolve();
         }
       }, 30000); // 30 second timeout
+
+      // Clean up timeout if resolved early
+      const originalResolve = resolve;
+      resolve = function() {
+        clearTimeout(timeoutId);
+        originalResolve();
+      };
     });
   }
 
@@ -3385,9 +3345,6 @@ function initQuillEditor() {
 // Page unload cleanup - free all resources (consolidated cleanup function)
 window.addEventListener('beforeunload', () => {
   debugLog('Page unloading - cleaning up resources');
-
-  // Cleanup all tracked resources
-  resourceManager.cleanup();
 
   // Stop all intervals
   if (state.sessionPollInterval) {
