@@ -79,18 +79,18 @@ const API = {
   deleteTask(boardId, projectId, taskId) {
     return this.request(`/api/boards/${boardId}/projects/${projectId}/tasks/${taskId}`, { method: 'DELETE' });
   },
-  moveTask(boardId, taskId, status, projectId) {
+  moveTask(boardId, taskId, status, projectId, columnOrder = null) {
     return this.request(`/api/boards/${boardId}/tasks/${taskId}/move`, {
       method: 'POST',
-      body: JSON.stringify({ status, projectId })
+      body: JSON.stringify({ status, projectId, columnOrder })
     });
   },
 
   // Sessions
-  startSession(taskId, projectPath, aiAgent, taskTitle, taskDescription) {
+  startSession(taskId, projectPath, aiAgent, taskTitle, taskDescription, taskAttachments = []) {
     return this.request('/api/sessions/start', {
       method: 'POST',
-      body: JSON.stringify({ taskId, projectPath, aiAgent, taskTitle, taskDescription })
+      body: JSON.stringify({ taskId, projectPath, aiAgent, taskTitle, taskDescription, taskAttachments })
     });
   },
   stopSession(taskId) {
@@ -214,6 +214,19 @@ const API = {
   },
   getLiveServerStatus(taskId) {
     return this.request(`/api/live-server/${taskId}/status`);
+  },
+
+  // Attachments
+  uploadAttachment(imageData, taskId) {
+    return this.request('/api/attachments/upload', {
+      method: 'POST',
+      body: JSON.stringify({ image: imageData, taskId })
+    });
+  },
+  deleteAttachment(filename) {
+    return this.request(`/api/attachments/file/${filename}`, {
+      method: 'DELETE'
+    });
   }
 };
 

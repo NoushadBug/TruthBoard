@@ -80,6 +80,18 @@ const state = {
     ws: null,
     taskId: null,
     isConnected: false
+  },
+  quill: {
+    editor: null
+  },
+  search: {
+    query: '',
+    status: 'all',
+    project: 'all'
+  },
+  bulk: {
+    enabled: false,
+    selectedTaskIds: new Set()
   }
 };
 
@@ -94,12 +106,19 @@ function formatFileSize(bytes) {
 
 // Toast notification
 function showToast(message, type = 'info') {
-  const toast = document.getElementById('toast');
-  if (!toast) return;
+  const container = document.getElementById('toast-container');
+  if (!container) return;
+
+  const toast = document.createElement('div');
+  toast.className = `toast-item is-${type} notification`;
   toast.textContent = message;
-  toast.className = `notification is-${type}`;
-  toast.classList.add('is-active');
-  setTimeout(() => toast.classList.remove('is-active'), 3000);
+
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.style.opacity = '0';
+    toast.style.transform = 'translateX(100%)';
+    setTimeout(() => toast.remove(), 300);
+  }, 3000);
 }
 
 // Modal helpers
@@ -474,6 +493,7 @@ function renderBoardView() {
   `).join('');
 
   container.innerHTML = `
+    <!-- Toolbar -->
     <div class="level mb-4">
       <div class="level-left">
         <div class="level-item">
@@ -486,6 +506,9 @@ function renderBoardView() {
         </div>
       </div>
       <div class="level-right">
+        <button id="toggleBulkMode" class="button is-small ${state.bulk.enabled ? 'is-info' : ''}" title="Toggle Bulk Selection">
+          <span class="icon"><i class="bx ${state.bulk.enabled ? 'bx-check-square' : 'bx-checkbox'}"></i></span>
+        </button>
         <button id="openTaskModal" class="button is-small is-accent" onclick="openAddTaskModal()">
           <span class="button-icon-text">
             <i class="bx bx-plus"></i>
@@ -494,6 +517,23 @@ function renderBoardView() {
         </button>
       </div>
     </div>
+
+    <!-- Bulk Actions Bar -->
+    ${state.bulk.enabled && state.bulk.selectedTaskIds.size > 0 ? `
+    <div class="level mb-3" style="background: var(--neo-yellow); padding: 0.75rem; border-radius: 6px; border: var(--border-width) solid var(--border-black);">
+      <div class="level-left">
+        <span class="tag is-dark">${state.bulk.selectedTaskIds.size} selected</span>
+      </div>
+      <div class="level-right">
+        <div class="buttons">
+          <button class="button is-small" onclick="bulkMoveToStatus()">Move to Column</button>
+          <button class="button is-small" onclick="bulkArchive()">Archive</button>
+          <button class="button is-small is-danger" onclick="bulkDelete()">Delete</button>
+        </div>
+      </div>
+    </div>
+    ` : ''}
+
     <div class="columns">
       ${columns.map((col, index) => renderColumn(col.id, col.name, col.color, columns.length, index)).join('')}
     </div>
@@ -501,6 +541,12 @@ function renderBoardView() {
 
   // Attach event listeners to buttons
   attachTaskButtonListeners();
+
+  // Attach bulk mode toggle event listener
+  const bulkToggle = document.getElementById('toggleBulkMode');
+  if (bulkToggle) {
+    bulkToggle.addEventListener('click', toggleBulkMode);
+  }
 }
 
 function renderColumn(status, title, color, totalColumns, index) {
@@ -528,10 +574,20 @@ function renderColumn(status, title, color, totalColumns, index) {
 
 function renderTaskCard(task) {
   const statusColor = task.status === 'done' ? 'text-success' : task.status === 'inprogress' ? 'text-warning' : 'text-info';
+  const isSelected = state.bulk.selectedTaskIds.has(task.id);
+  const isBulkMode = state.bulk.enabled;
+
   return `
-    <div class="task-card" data-task-id="${task.id}" draggable="true">
+    <div class="task-card ${isSelected ? 'selected' : ''}" data-task-id="${task.id}">
       <div class="card-content" onclick="handleTaskCardClick(event, '${task.id}')">
         <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem;">
+          ${isBulkMode ? `
+          <div class="bulk-checkbox" onclick="event.stopPropagation(); toggleTaskSelection('${task.id}')">
+            <span class="icon ${isSelected ? 'has-text-info' : ''}">
+              <i class="bx ${isSelected ? 'bx-checkbox-checked' : 'bx-checkbox'}"></i>
+            </span>
+          </div>
+          ` : ''}
           <p class="title is-6 ${statusColor} mb-1" style="margin-bottom: 0.25rem; flex: 1;">${task.title}</p>
           <p class="subtitle is-7 text-muted" style="margin-bottom: 0.25rem;">${task.projectName}</p>
         </div>
@@ -574,8 +630,21 @@ function renderTaskCard(task) {
 function getTasksByStatus(status) {
   const tasks = [];
   state.currentBoard?.projects?.forEach(proj => {
-    proj.tasks.filter(t => t.status === status).forEach(task => {
-      tasks.push({ ...task, projectName: proj.name, projectPath: proj.path });
+    proj.tasks.filter(t => {
+      // Status filter
+      const statusMatch = status === 'all' || t.status === status;
+
+      // Search query filter
+      const searchMatch = !state.search.query ||
+        t.title.toLowerCase().includes(state.search.query) ||
+        (t.description && t.description.toLowerCase().includes(state.search.query));
+
+      // Project filter
+      const projectMatch = state.search.project === 'all' || proj.id === state.search.project;
+
+      return statusMatch && searchMatch && projectMatch;
+    }).forEach(task => {
+      tasks.push({ ...task, projectName: proj.name, projectPath: proj.path, projectId: proj.id });
     });
   });
   return tasks;
@@ -604,8 +673,32 @@ window.handleTaskAction = async function (taskId, action) {
         const task = findTask(taskId);
         if (!task) return;
         const aiConfig = task.aiAgent || defaultAIConfig;
-        await API.startSession(taskId, task.projectPath, aiConfig, task.title, task.description || '');
-        showToast('Session started!', 'success');
+
+        // Build task attachments (empty for now - can be extended for image/file attachments)
+        const taskAttachments = [];
+
+        // Check if task is in 'todo' status and move to 'inprogress'
+        let needsStatusUpdate = false;
+        if (task.status === 'todo') {
+          needsStatusUpdate = true;
+        }
+
+        await API.startSession(taskId, task.projectPath, aiConfig, task.title, task.description || '', taskAttachments);
+
+        // Move task to inprogress if it was in todo
+        if (needsStatusUpdate) {
+          const proj = findProjectByTask(taskId);
+          const inprogressColumn = state.currentBoard.columns.find(c => c.id === 'inprogress');
+          if (inprogressColumn && proj) {
+            await API.moveTask(state.currentBoard.id, taskId, inprogressColumn.id, proj.id);
+            task.status = inprogressColumn.id;
+            showToast('Session started and task moved to In Progress!', 'success');
+          } else {
+            showToast('Session started!', 'success');
+          }
+        } else {
+          showToast('Session started!', 'success');
+        }
 
         // Auto-connect terminal if we're in the task detail modal with logs tab active
         if (state.taskDetail.taskId === taskId && state.taskDetail.activeTab === 'logs') {
@@ -1010,7 +1103,17 @@ function editTask(taskId) {
   renderTaskForm();
   document.getElementById('taskProjectSelect').value = proj.name;
   document.getElementById('taskTitle').value = task.title;
-  document.getElementById('taskDescription').value = task.description || '';
+
+  // Set Quill editor content if editor exists
+  if (state.quill.editor) {
+    // If description contains HTML, use it directly; otherwise treat as plain text
+    const desc = task.description || '';
+    if (desc.includes('<')) {
+      state.quill.editor.root.innerHTML = desc;
+    } else {
+      state.quill.editor.setText(desc);
+    }
+  }
 
   const aiConfig = task.aiAgent || defaultAIConfig;
   document.getElementById('aiAutoStart').checked = aiConfig.autoStart;
@@ -1037,7 +1140,7 @@ function openTaskDetailModal(taskId) {
   // Populate task details
   document.getElementById('taskDetailTitleText').textContent = task.title;
   document.getElementById('taskDetailProject').textContent = proj.name;
-  document.getElementById('taskDetailDescription').textContent = task.description || 'No description provided.';
+  document.getElementById('taskDetailDescription').innerHTML = task.description || 'No description provided.';
 
   // Status badge
   const statusColors = {
@@ -1519,11 +1622,65 @@ function startTaskDetailPolling() {
   }, 60000); // 1 minute
 }
 
+// Helper function to upload base64 images in HTML and replace with server URLs
+async function processBase64Images(html, taskId) {
+  if (!html) return html;
+
+  // Find all base64 images
+  const base64ImageRegex = /<img[^>]+src=["']data:image\/([a-zA-Z]+);base64,([^"']+)["'][^>]*>/gi;
+  const images = [];
+  let match;
+
+  while ((match = base64ImageRegex.exec(html)) !== null) {
+    images.push({
+      fullMatch: match[0],
+      type: match[1],
+      data: match[2]
+    });
+  }
+
+  // Upload each base64 image and replace with server URL
+  let processedHtml = html;
+  for (let i = 0; i < images.length; i++) {
+    const img = images[i];
+    try {
+      const base64Data = `data:image/${img.type};base64,${img.data}`;
+      const data = await API.uploadAttachment(base64Data, taskId);
+
+      if (data.success) {
+        const serverUrl = window.location.origin + data.relativePath;
+        // Replace the base64 src with server URL
+        processedHtml = processedHtml.replace(img.fullMatch, `<img src="${serverUrl}">`);
+      }
+    } catch (err) {
+      debugError('Failed to upload base64 image:', err);
+    }
+  }
+
+  return processedHtml;
+}
+
 async function saveTask() {
   const editId = document.getElementById('taskEditId')?.value || '';
   const projectName = document.getElementById('taskProjectSelect')?.value || '';
   const title = document.getElementById('taskTitle')?.value || '';
-  const description = document.getElementById('taskDescription')?.value || '';
+
+  // Get description from Quill editor (HTML content) or fall back to textarea
+  let description = '';
+  if (state.quill.editor) {
+    description = state.quill.editor.root.innerHTML;
+    // If empty, check if there's actual content vs just empty paragraph
+    if (description === '<p><br></p>' || description === '<p></p>') {
+      description = '';
+    }
+  } else {
+    description = document.getElementById('taskDescription')?.value || '';
+  }
+
+  // Process any remaining base64 images before saving
+  const cleanTaskId = editId ? editId.replace('task-', '') : 'temp-' + Date.now();
+  description = await processBase64Images(description, cleanTaskId);
+
   const aiAgent = {
     autoStart: document.getElementById('aiAutoStart')?.checked ?? true,
     executor: document.getElementById('aiExecutor')?.value || 'CLAUDE_CODE',
@@ -1568,6 +1725,12 @@ function clearTaskForm() {
   document.getElementById('taskProjectSelect').value = '';
   document.getElementById('taskTitle').value = '';
   document.getElementById('taskDescription').value = '';
+
+  // Clear Quill editor
+  if (state.quill.editor) {
+    state.quill.editor.setText('');
+  }
+
   document.getElementById('aiAutoStart').checked = true;
   document.getElementById('aiExecutor').value = 'CLAUDE_CODE';
   document.getElementById('aiShellOnly').checked = false;
@@ -2297,7 +2460,13 @@ window.toggleLiveServer = async function () {
 
 // Drag and drop
 function initDragDrop() {
-  const columns = state.currentBoard?.columns || [];
+  // Use the same columns logic as renderBoardView for consistency
+  const columns = state.currentBoard?.columns || [
+    { id: 'todo', name: 'To Do', color: 'antiquewhite' },
+    { id: 'inprogress', name: 'In Progress', color: 'aqua' },
+    { id: 'done', name: 'Done', color: 'darkseagreen' }
+  ];
+
   columns.forEach(col => {
     const el = document.getElementById(col.id);
     if (!el) return;
@@ -2307,16 +2476,33 @@ function initDragDrop() {
       el._sortable.destroy();
     }
 
-    // Create new sortable instance
+    // Create new sortable instance for task cards within this column
+    // This enables both:
+    // 1. Reordering tasks within the same column
+    // 2. Moving tasks between different columns (via group: 'board')
     el._sortable = new Sortable(el, {
-      group: 'board',
-      animation: 150,
-      ghostClass: 'dragging',
+      group: 'board',        // Shared group enables cross-column dragging
+      animation: 150,         // Smooth animation during drag
+      ghostClass: 'dragging', // CSS class for the dragged element
+      delay: 0,               // No delay - start drag immediately
+      delayOnTouchOnly: true, // Add delay only on touch devices to prevent scrolling interference
+      removeOnSpill: false,   // Don't remove element when dropped outside
       onEnd: async (evt) => {
         const taskId = evt.item.dataset.taskId;
         const newStatus = evt.to.id;
+        const oldStatus = evt.from.id;
+
+        // Only update if the task actually moved (different column or different position)
+        if (evt.from === evt.to && evt.oldIndex === evt.newIndex) {
+          return; // No change - nothing to do
+        }
+
         try {
-          await API.moveTask(state.currentBoard.id, taskId, newStatus, null);
+          // Get all task IDs in the target column in their new order
+          const columnTasks = Array.from(evt.to.children).map(child => child.dataset.taskId);
+
+          // Move task to new column/reorder with full column order
+          await API.moveTask(state.currentBoard.id, taskId, newStatus, null, columnTasks);
           await selectBoard(state.currentBoard.id);
         } catch (err) {
           debugError('Move task error:', err);
@@ -2438,9 +2624,208 @@ async function init() {
     debugLog('Using default system info');
   }
 
+  // Initialize Quill Rich Text Editor
+  initQuillEditor();
+
   await loadBoards();
   attachEventListeners();
   debugLog('TruthBoard initialized successfully');
+}
+
+// Initialize Quill Rich Text Editor
+function initQuillEditor() {
+  const container = document.getElementById('quill-editor-container');
+  if (container && typeof Quill !== 'undefined' && !state.quill.editor) {
+    state.quill.editor = new Quill('#quill-editor-container', {
+      theme: 'snow',
+      modules: {
+        toolbar: {
+          container: [
+            [{ 'header': [1, 2, 3, false] }],
+            ['bold', 'italic', 'underline', 'strike'],
+            ['blockquote', 'code-block'],
+            [{ 'list': 'ordered'}, { 'list': 'bullet' }],
+            [{ 'color': [] }, { 'background': [] }],
+            ['link', 'image'],
+            ['clean']
+          ],
+          handlers: {
+            image: function () {
+              // Create a file input for image selection
+              const input = document.createElement('input');
+              input.setAttribute('type', 'file');
+              input.setAttribute('accept', 'image/*');
+              input.click();
+
+              input.onchange = async () => {
+                const file = input.files[0];
+                if (file) {
+                  try {
+                    // Show loading indicator
+                    const range = state.quill.editor.getSelection(true);
+                    state.quill.editor.insertText(range.index, 'Uploading image...');
+                    const placeholderIndex = range.index;
+
+                    // Convert file to base64
+                    const reader = new FileReader();
+                    reader.onload = async () => {
+                      const base64 = reader.result;
+
+                      // Get task ID for this upload
+                      const taskId = document.getElementById('taskEditId')?.value || 'temp-' + Date.now();
+                      const cleanTaskId = taskId.replace('task-', '');
+
+                      try {
+                        const data = await API.uploadAttachment(base64, cleanTaskId);
+
+                        if (data.success) {
+                          // Delete the placeholder text
+                          state.quill.editor.deleteText(placeholderIndex, 'Uploading image...'.length);
+
+                          // Insert the image with server URL
+                          const serverUrl = window.location.origin + data.relativePath;
+                          state.quill.editor.insertEmbed(placeholderIndex, 'image', serverUrl);
+
+                          // Add a newline after the image
+                          state.quill.editor.insertText(placeholderIndex + 1, '\n');
+
+                          showToast('Image uploaded successfully!', 'success');
+                        } else {
+                          throw new Error(data.error || 'Upload failed');
+                        }
+                      } catch (err) {
+                        // Delete the placeholder and show error
+                        state.quill.editor.deleteText(placeholderIndex, 'Uploading image...'.length);
+                        showToast('Failed to upload image: ' + err.message, 'danger');
+                      }
+                    };
+                    reader.readAsDataURL(file);
+                  } catch (err) {
+                    showToast('Error processing image: ' + err.message, 'danger');
+                  }
+                }
+              };
+            }
+          }
+        }
+      },
+      placeholder: 'Add task details...'
+    });
+
+    // Sync Quill content to hidden textarea for form submission
+    state.quill.editor.on('text-change', function () {
+      const textarea = document.getElementById('taskDescription');
+      if (textarea) {
+        textarea.value = state.quill.editor.root.innerHTML;
+      }
+    });
+
+    // Handle paste events to upload images - prevent default base64 insertion
+    state.quill.editor.root.addEventListener('paste', async (e) => {
+      const items = (e.clipboardData || e.originalEvent?.clipboardData)?.items;
+      if (!items) return;
+
+      let hasImage = false;
+      for (let item of items) {
+        if (item.type.indexOf('image') !== -1) {
+          hasImage = true;
+          break;
+        }
+      }
+
+      if (hasImage) {
+        e.preventDefault();
+        e.stopPropagation();
+
+        // Get cursor position for paste
+        const range = state.quill.editor.getSelection(true) || { index: 0 };
+
+        // Find all image items and process them
+        for (let item of items) {
+          if (item.type.indexOf('image') === -1) continue;
+
+          const file = item.getAsFile();
+          if (!file) continue;
+
+          // Show loading indicator
+          const placeholderIndex = range.index;
+          state.quill.editor.insertText(placeholderIndex, '⏳ Uploading...');
+          const placeholderLength = '⏳ Uploading...'.length;
+
+          // Upload the image
+          const reader = new FileReader();
+          reader.onload = async () => {
+            const base64 = reader.result;
+            const taskId = document.getElementById('taskEditId')?.value || 'temp-' + Date.now();
+            const cleanTaskId = taskId.replace('task-', '');
+
+            try {
+              const data = await API.uploadAttachment(base64, cleanTaskId);
+
+              if (data.success) {
+                // Delete the placeholder and insert the actual image
+                state.quill.editor.deleteText(placeholderIndex, placeholderLength);
+                const serverUrl = window.location.origin + data.relativePath;
+                state.quill.editor.insertEmbed(placeholderIndex, 'image', serverUrl);
+                state.quill.editor.insertText(placeholderIndex + 1, '\n');
+              } else {
+                throw new Error(data.error || 'Upload failed');
+              }
+            } catch (err) {
+              state.quill.editor.deleteText(placeholderIndex, placeholderLength);
+              showToast('Failed to upload image: ' + err.message, 'danger');
+            }
+          };
+          reader.readAsDataURL(file);
+        }
+      }
+    }, { capture: true });
+
+    // Handle drag and drop of images
+    state.quill.editor.root.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      const files = e.dataTransfer?.files;
+      if (!files || files.length === 0) return;
+
+      const range = state.quill.editor.getSelection(true) || { index: 0 };
+
+      for (let file of files) {
+        if (file.type.indexOf('image') === -1) continue;
+
+        const placeholderIndex = range.index;
+        state.quill.editor.insertText(placeholderIndex, '⏳ Uploading...');
+        const placeholderLength = '⏳ Uploading...'.length;
+
+        const reader = new FileReader();
+        reader.onload = async () => {
+          const base64 = reader.result;
+          const taskId = document.getElementById('taskEditId')?.value || 'temp-' + Date.now();
+          const cleanTaskId = taskId.replace('task-', '');
+
+          try {
+            const data = await API.uploadAttachment(base64, cleanTaskId);
+
+            if (data.success) {
+              state.quill.editor.deleteText(placeholderIndex, placeholderLength);
+              const serverUrl = window.location.origin + data.relativePath;
+              state.quill.editor.insertEmbed(placeholderIndex, 'image', serverUrl);
+              state.quill.editor.insertText(placeholderIndex + 1, '\n');
+            } else {
+              throw new Error(data.error || 'Upload failed');
+            }
+          } catch (err) {
+            state.quill.editor.deleteText(placeholderIndex, placeholderLength);
+            showToast('Failed to upload image: ' + err.message, 'danger');
+          }
+        };
+        reader.readAsDataURL(file);
+      }
+    }, { capture: true });
+
+    debugLog('Quill editor initialized');
+  }
 }
 
 // Page unload cleanup - free all resources
@@ -2496,3 +2881,276 @@ function waitForDependencies() {
 }
 
 waitForDependencies();
+
+// ============================================
+// Session Status Monitoring
+// ============================================
+
+// Tracking state for jitter handling
+const waitingTaskJitterState = new Map(); // taskId -> { notWaitingCount: number }
+const MAX_JITTER_POLLS = 5; // Number of "not waiting" polls before removing indicator
+
+// Custom Toast with Action Button
+function showActionToast(message, actionLabel, onAction, taskId = null) {
+  const container = document.getElementById('toast-container');
+  if (!container) return;
+
+  // Avoid duplicate toasts for same task
+  if (taskId && container.querySelector(`[data-task-id="${taskId}"]`)) return;
+
+  const toast = document.createElement('div');
+  toast.className = 'toast-item is-info notification';
+  if (taskId) toast.setAttribute('data-task-id', taskId);
+
+  // Create a custom content for the toast
+  toast.innerHTML = `
+    <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 1rem;">
+      <span>${message}</span>
+      <button class="button is-small is-light is-outlined" style="height: 24px; border: 1px solid white; color: white;">${actionLabel}</button>
+    </div>
+  `;
+
+  const btn = toast.querySelector('button');
+  if (btn) {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      onAction();
+      toast.remove();
+    };
+  }
+
+  container.appendChild(toast);
+
+  // Auto dismiss after 10s
+  setTimeout(() => {
+    if (toast.parentNode) {
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateX(100%)';
+      setTimeout(() => toast.remove(), 300);
+    }
+  }, 10000);
+}
+
+const notifiedWaitingTasks = new Set();
+
+async function pollSessionStatuses() {
+  if (!state.currentBoard) return;
+
+  try {
+    const res = await fetch('/api/sessions/status-all');
+    if (!res.ok) return;
+    const statuses = await res.json();
+
+    // Update UI for each task
+    Object.values(statuses).forEach(status => {
+      const { taskId, isWaiting } = status;
+      const card = document.querySelector(`.task-card[data-task-id="${taskId}"]`);
+
+      if (card) {
+        let indicator = card.querySelector('.waiting-indicator');
+
+        if (isWaiting) {
+          // Reset jitter counter when waiting
+          waitingTaskJitterState.set(taskId, 0);
+
+          if (!indicator) {
+            const cardContent = card.querySelector('.card-content');
+            if (cardContent) {
+              const div = document.createElement('div');
+              div.className = 'waiting-indicator';
+              div.innerHTML = '<i class="bx bx-loader-circle bx-spin"></i><span>Waiting for input...</span>';
+              cardContent.after(div);
+            }
+          }
+
+          if (!notifiedWaitingTasks.has(taskId)) {
+            let taskTitle = "Task";
+            const titleEl = card.querySelector('.title');
+            if (titleEl) taskTitle = titleEl.textContent;
+
+            showActionToast(`${taskTitle} needs input`, 'OPEN', () => {
+              openTaskDetailModal(taskId);
+              if (state.taskDetail) {
+                setTimeout(() => switchTaskDetailTab('logs'), 100);
+              }
+            }, taskId);
+            notifiedWaitingTasks.add(taskId);
+          }
+        } else {
+          // Handle Jitter: Only remove if not waiting for several cycles
+          let jitterCount = (waitingTaskJitterState.get(taskId) || 0) + 1;
+          waitingTaskJitterState.set(taskId, jitterCount);
+
+          if (jitterCount >= MAX_JITTER_POLLS) {
+            if (indicator) {
+              indicator.remove();
+            }
+            notifiedWaitingTasks.delete(taskId);
+          }
+        }
+      }
+    });
+
+    // Handle tasks removed from server list
+    for (const waitingTaskId of notifiedWaitingTasks) {
+      if (!statuses[waitingTaskId]) {
+        notifiedWaitingTasks.delete(waitingTaskId);
+        waitingTaskJitterState.delete(waitingTaskId);
+        const card = document.querySelector(`.task-card[data-task-id="${waitingTaskId}"]`);
+        if (card) {
+          const indicator = card.querySelector('.waiting-indicator');
+          if (indicator) indicator.remove();
+        }
+      }
+    }
+
+  } catch (e) { }
+}
+
+// ============================================
+// Bulk Actions
+// ============================================
+
+window.toggleBulkMode = function () {
+  state.bulk.enabled = !state.bulk.enabled;
+  if (!state.bulk.enabled) {
+    state.bulk.selectedTaskIds.clear();
+  }
+  renderBoardView();
+};
+
+window.toggleTaskSelection = function (taskId) {
+  if (state.bulk.selectedTaskIds.has(taskId)) {
+    state.bulk.selectedTaskIds.delete(taskId);
+  } else {
+    state.bulk.selectedTaskIds.add(taskId);
+  }
+  renderBoardView();
+};
+
+window.bulkMoveToStatus = async function () {
+  if (state.bulk.selectedTaskIds.size === 0) {
+    showToast('No tasks selected', 'warning');
+    return;
+  }
+
+  // Prompt for target column
+  const columns = state.currentBoard.columns || [
+    { id: 'todo', name: 'To Do' },
+    { id: 'inprogress', name: 'In Progress' },
+    { id: 'done', name: 'Done' }
+  ];
+
+  const columnOptions = columns.map((col, i) => `${i + 1}. ${col.name}`).join('\n');
+  const selection = prompt(`Select target column:\n${columnOptions}\n\nEnter number:`);
+
+  if (!selection) return;
+
+  const targetIndex = parseInt(selection) - 1;
+  if (isNaN(targetIndex) || targetIndex < 0 || targetIndex >= columns.length) {
+    showToast('Invalid selection', 'danger');
+    return;
+  }
+
+  const targetColumn = columns[targetIndex];
+
+  try {
+    for (const taskId of state.bulk.selectedTaskIds) {
+      const proj = findProjectByTask(taskId);
+      if (proj) {
+        await API.moveTask(state.currentBoard.id, taskId, targetColumn.id, proj.id);
+      }
+    }
+    showToast(`Moved ${state.bulk.selectedTaskIds.size} task(s) to ${targetColumn.name}`, 'success');
+    state.bulk.selectedTaskIds.clear();
+    await selectBoard(state.currentBoard.id);
+  } catch (err) {
+    showToast(err.toString(), 'danger');
+  }
+};
+
+window.bulkArchive = async function () {
+  if (state.bulk.selectedTaskIds.size === 0) {
+    showToast('No tasks selected', 'warning');
+    return;
+  }
+
+  if (!confirm(`Archive ${state.bulk.selectedTaskIds.size} task(s)?`)) return;
+
+  try {
+    for (const taskId of state.bulk.selectedTaskIds) {
+      const proj = findProjectByTask(taskId);
+      if (proj) {
+        await API.updateTask(state.currentBoard.id, proj.id, taskId, null, null, 'archived', null);
+      }
+    }
+    showToast(`Archived ${state.bulk.selectedTaskIds.size} task(s)`, 'success');
+    state.bulk.selectedTaskIds.clear();
+    await selectBoard(state.currentBoard.id);
+  } catch (err) {
+    showToast(err.toString(), 'danger');
+  }
+};
+
+window.bulkDelete = async function () {
+  if (state.bulk.selectedTaskIds.size === 0) {
+    showToast('No tasks selected', 'warning');
+    return;
+  }
+
+  if (!confirm(`Delete ${state.bulk.selectedTaskIds.size} task(s)? This cannot be undone.`)) return;
+
+  try {
+    for (const taskId of state.bulk.selectedTaskIds) {
+      const proj = findProjectByTask(taskId);
+      if (proj) {
+        await API.deleteTask(state.currentBoard.id, proj.id, taskId);
+      }
+    }
+    showToast(`Deleted ${state.bulk.selectedTaskIds.size} task(s)`, 'success');
+    state.bulk.selectedTaskIds.clear();
+    await selectBoard(state.currentBoard.id);
+  } catch (err) {
+    showToast(err.toString(), 'danger');
+  }
+};
+
+// ============================================
+// Keyboard Shortcuts
+// ============================================
+
+// Track current task index for Ctrl+Enter cycling
+let currentTaskIndex = 0;
+
+document.addEventListener('keydown', async (e) => {
+  // Only handle Ctrl+Enter shortcut
+  if (e.ctrlKey && e.key === 'Enter') {
+    // Don't trigger when typing in Quill editor or inputs
+    if (document.activeElement.classList?.contains('ql-editor') ||
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
+      return;
+    }
+
+    e.preventDefault();
+
+    // Get all visible tasks
+    const tasks = document.querySelectorAll('.task-card');
+    if (tasks.length === 0) {
+      showToast('No tasks available', 'warning');
+      return;
+    }
+
+    // Get current task based on index
+    const taskCard = tasks[currentTaskIndex];
+    const taskId = taskCard?.dataset.taskId;
+
+    if (taskId) {
+      await handleTaskAction(taskId, 'start');
+
+      // Move to next task for next Ctrl+Enter press
+      currentTaskIndex = (currentTaskIndex + 1) % tasks.length;
+    }
+  }
+});
+
+setInterval(pollSessionStatuses, 1000);

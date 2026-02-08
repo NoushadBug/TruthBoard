@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { exec, spawn, execSync } = require('child_process');
 const pty = require('node-pty');
+const crypto = require('crypto');
 
 const app = express();
 const server = http.createServer(app);
@@ -17,6 +18,7 @@ const HOST = '0.0.0.0';
 const DATA_DIR = path.join(__dirname, 'data');
 const BOARDS_FILE = path.join(DATA_DIR, 'boards.json');
 const LOGS_DIR = path.join(DATA_DIR, 'logs');
+const ATTACHMENTS_DIR = path.join(DATA_DIR, 'attachments');
 
 // Ensure data directory exists
 if (!fs.existsSync(DATA_DIR)) {
@@ -25,6 +27,10 @@ if (!fs.existsSync(DATA_DIR)) {
 // Ensure logs directory exists
 if (!fs.existsSync(LOGS_DIR)) {
   fs.mkdirSync(LOGS_DIR, { recursive: true });
+}
+// Ensure attachments directory exists
+if (!fs.existsSync(ATTACHMENTS_DIR)) {
+  fs.mkdirSync(ATTACHMENTS_DIR, { recursive: true });
 }
 
 // Middleware
@@ -527,8 +533,33 @@ app.delete('/api/boards/:boardId/projects/:projectId/tasks/:taskId', (req, res) 
     return res.status(404).json({ error: 'Project not found' });
   }
 
+  // Get the task before deleting to clean up attachments
+  const task = project.tasks.find(t => t.id === taskId);
+
   // Stop session if running
   stopSession(taskId);
+
+  // Clean up attachments for this task
+  if (task) {
+    cleanupTaskAttachments(taskId.replace('task-', ''), task.description || '');
+  }
+
+  // Delete all attachment files for this task
+  try {
+    const allFiles = fs.readdirSync(ATTACHMENTS_DIR);
+    allFiles.forEach(file => {
+      if (file.includes(`img-${taskId.replace('task-', '')}-`) || file.startsWith(`img-${taskId.replace('task-', '')}-`)) {
+        try {
+          fs.unlinkSync(path.join(ATTACHMENTS_DIR, file));
+          console.log('[ATTACHMENT] Deleted attachment on task removal:', file);
+        } catch (e) {
+          console.error('[ATTACHMENT] Error deleting attachment:', e);
+        }
+      }
+    });
+  } catch (e) {
+    console.error('[ATTACHMENT] Error reading attachments directory:', e);
+  }
 
   project.tasks = project.tasks.filter(t => t.id !== taskId);
   saveBoards(boards);
@@ -536,10 +567,10 @@ app.delete('/api/boards/:boardId/projects/:projectId/tasks/:taskId', (req, res) 
   res.json({ success: true });
 });
 
-// Move task to different status
+// Move task to different status and/or position
 app.post('/api/boards/:boardId/tasks/:taskId/move', (req, res) => {
   const { boardId, taskId } = req.params;
-  const { status, projectId } = req.body;
+  const { status, projectId, columnOrder } = req.body;
 
   const boards = loadBoards();
   const board = boards.find(b => b.id === boardId);
@@ -565,10 +596,39 @@ app.post('/api/boards/:boardId/tasks/:taskId/move', (req, res) => {
     return res.status(404).json({ error: 'Task not found' });
   }
 
-  // Update status
+  const oldStatus = task.status;
   task.status = status;
 
-  // If moving to different project, handle that
+  // If columnOrder is provided and same column, rebuild task order
+  if (columnOrder && Array.isArray(columnOrder) && oldStatus === status) {
+    // Build a map of taskId to task object with project info
+    const taskMap = new Map();
+    board.projects.forEach(proj => {
+      proj.tasks.forEach(t => {
+        if (t.status === status) {
+          taskMap.set(t.id, { task: t, projectId: proj.id });
+        }
+      });
+    });
+
+    // Remove all tasks with this status from their projects
+    board.projects.forEach(proj => {
+      proj.tasks = proj.tasks.filter(t => t.status !== status);
+    });
+
+    // Add them back in the new order, to their original projects
+    columnOrder.forEach(tid => {
+      const taskInfo = taskMap.get(tid);
+      if (taskInfo) {
+        const proj = board.projects.find(p => p.id === taskInfo.projectId);
+        if (proj) {
+          proj.tasks.push(taskInfo.task);
+        }
+      }
+    });
+  }
+
+  // Handle project change if specified
   if (projectId && projectId !== task.projectId) {
     // Remove from current project
     sourceProject.tasks = sourceProject.tasks.filter(t => t.id !== taskId);
@@ -591,7 +651,7 @@ app.post('/api/boards/:boardId/tasks/:taskId/move', (req, res) => {
 // Session Management
 // ============================================
 
-function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', taskDescription = '', sessionMode = 'tmux') {
+function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', taskDescription = '', sessionMode = 'tmux', taskAttachments = []) {
   const sessionName = `truthB-${taskId}`;
 
   // Validate path
@@ -659,45 +719,86 @@ function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', t
 
       // Wait a moment for the agent to start
       setTimeout(() => {
-        // Send task title and description to the terminal
-        if (taskTitle || taskDescription) {
-          try {
-            // First, clear the line (Ctrl-U) to avoid any partial input
-            execSync(`tmux send-keys -t "${sessionName}" C-u`, { stdio: 'ignore' });
+        // Send formatted task prompt to the terminal
+        try {
+          // Build the formatted prompt
+          let prompt = 'Complete the Task in this project:\n';
+          prompt += `Title: ${taskTitle || '(No title)'}\n`;
 
-            // Send the task title
-            if (taskTitle) {
-              const safeTitle = taskTitle
-                .replace(/\\/g, '\\\\')
-                .replace(/"/g, '\\"')
-                .replace(/\$/g, '\\$')
-                .replace(/`/g, '\\`');
-              execSync(`tmux send-keys -t "${sessionName}" "${safeTitle}"`, { stdio: 'ignore' });
+          // Process description - convert HTML to markdown-like format
+          let processedDescription = taskDescription || '';
+
+          // Convert HTML img tags to markdown image syntax
+          // This keeps images visible to Claude while maintaining readability
+          processedDescription = processedDescription.replace(/<img[^>]+src=["']([^"']+)["'][^>]*>/gi, (match, src) => {
+            // Check if it's a base64 image
+            if (src.startsWith('data:image/')) {
+              return '[Image: Base64 encoded - not directly viewable in terminal]';
             }
+            // Check if it's our attachment URL
+            if (src.includes('/api/attachments/file/')) {
+              return `![Image](${src})`;
+            }
+            return `[Image: ${src}]`;
+          });
 
-            // Send Enter after title
-            execSync(`tmux send-keys -t "${sessionName}" Enter`, { stdio: 'ignore' });
+          // Convert other HTML tags to plain text equivalents
+          processedDescription = processedDescription
+            .replace(/<strong[^>]*>/gi, '**').replace(/<\/strong>/gi, '**')
+            .replace(/<b[^>]*>/gi, '**').replace(/<\/b>/gi, '**')
+            .replace(/<em[^>]*>/gi, '*').replace(/<\/em>/gi, '*')
+            .replace(/<i[^>]*>/gi, '*').replace(/<\/i>/gi, '*')
+            .replace(/<code[^>]*>/gi, '`').replace(/<\/code>/gi, '`')
+            .replace(/<pre[^>]*>/gi, '```\n').replace(/<\/pre>/gi, '\n```')
+            .replace(/<p[^>]*>/gi, '\n').replace(/<\/p>/gi, '\n')
+            .replace(/<br\s*\/?>/gi, '\n')
+            .replace(/<ul[^>]*>/gi, '\n').replace(/<\/ul>/gi, '\n')
+            .replace(/<ol[^>]*>/gi, '\n').replace(/<\/ol>/gi, '\n')
+            .replace(/<li[^>]*>/gi, '• ').replace(/<\/li>/gi, '\n')
+            .replace(/<h1[^>]*>/gi, '\n# ').replace(/<\/h1>/gi, '\n')
+            .replace(/<h2[^>]*>/gi, '\n## ').replace(/<\/h2>/gi, '\n')
+            .replace(/<h3[^>]*>/gi, '\n### ').replace(/<\/h3>/gi, '\n')
+            .replace(/<blockquote[^>]*>/gi, '> ').replace(/<\/blockquote>/gi, '\n')
+            .replace(/<a[^>]+href=["']([^"']+)["'][^>]*>([^<]+)<\/a>/gi, '[$2]($1)')
+            .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+            .replace(/<[^>]+>/g, '') // Remove any remaining HTML tags
+            .trim();
 
-            // Wait a bit for Claude to process
-            setTimeout(() => {
-              // Send the description if present
-              if (taskDescription) {
-                const safeDesc = taskDescription
-                  .replace(/\\/g, '\\\\')
-                  .replace(/"/g, '\\"')
-                  .replace(/\$/g, '\\$')
-                  .replace(/`/g, '\\`')
-                  .replace(/'/g, "\\'");
-                execSync(`tmux send-keys -t "${sessionName}" "${safeDesc}"`, { stdio: 'ignore' });
-              }
-
-              // Send final Enter to submit
-              execSync(`tmux send-keys -t "${sessionName}" Enter`, { stdio: 'ignore' });
-            }, 500);
-          } catch (e) {
-            // Ignore errors sending the prompt
-            console.error('Failed to send task prompt:', e.message);
+          if (processedDescription) {
+            prompt += `Description:\n${processedDescription}\n`;
           }
+
+          // Add attachments list separately for clarity
+          if (taskAttachments && taskAttachments.length > 0) {
+            prompt += '\nAttached Files:\n';
+            taskAttachments.forEach(att => {
+              prompt += `  - ${att.type}: ${att.path}\n`;
+            });
+          }
+
+          prompt += '\nMake sure you are tracking the system/project with git so that the changes are reversible on demand';
+
+          // Escape the prompt for shell
+          const safePrompt = prompt
+            .replace(/\\/g, '\\\\')
+            .replace(/"/g, '\\"')
+            .replace(/\$/g, '\\$')
+            .replace(/`/g, '\\`')
+            .replace(/'/g, "\\'");
+
+          // First, clear the line (Ctrl-U) to avoid any partial input
+          execSync(`tmux send-keys -t "${sessionName}" C-u`, { stdio: 'ignore' });
+
+          // Send the formatted prompt
+          execSync(`tmux send-keys -t "${sessionName}" "${safePrompt}"`, { stdio: 'ignore' });
+
+          // Send Enter to submit
+          execSync(`tmux send-keys -t "${sessionName}" Enter`, { stdio: 'ignore' });
+
+          console.log(`[TASK PROMPT] Sent formatted prompt for task ${taskId} with ${taskAttachments.length} attachments`);
+        } catch (e) {
+          // Ignore errors sending the prompt
+          console.error('Failed to send task prompt:', e.message);
         }
       }, 2000); // Wait 2 seconds for agent to start
     }
@@ -756,14 +857,22 @@ function stopSession(taskId) {
 }
 
 app.post('/api/sessions/start', (req, res) => {
-  const { taskId, projectPath, aiAgent, taskTitle, taskDescription, sessionMode = 'tmux' } = req.body;
+  const { taskId, projectPath, aiAgent, taskTitle, taskDescription, sessionMode = 'tmux', taskAttachments = [] } = req.body;
 
   if (!taskId || !projectPath) {
     return res.status(400).json({ error: 'taskId and projectPath are required' });
   }
 
   try {
-    const result = startSession(taskId, projectPath, aiAgent, taskTitle, taskDescription, sessionMode);
+    // Extract attachments from description if not explicitly provided
+    let attachments = taskAttachments;
+    if (!attachments || attachments.length === 0) {
+      attachments = extractImagePathsFromHtml(taskDescription || '');
+    }
+
+    console.log('[SESSION] Starting with attachments:', attachments);
+
+    const result = startSession(taskId, projectPath, aiAgent, taskTitle, taskDescription, sessionMode, attachments);
 
     // Update task status in data
     const boards = loadBoards();
@@ -810,6 +919,81 @@ app.post('/api/sessions/stop', (req, res) => {
   });
   saveBoards(boards);
 
+  res.json(result);
+});
+
+// ============================================
+// Session Monitoring (Waiting for Input Detection)
+// ============================================
+
+// Store runtime state of sessions (waiting for input, etc)
+const runtimeSessionStates = new Map();
+
+function monitorSessions() {
+  try {
+    const boards = loadBoards();
+    const activeTasks = [];
+
+    // Gather all currently running tasks from the DB view
+    boards.forEach(board => {
+      board.projects.forEach(project => {
+        project.tasks.forEach(task => {
+          if (task.sessionRunning) {
+            activeTasks.push(task.id);
+          }
+        });
+      });
+    });
+
+    // Check each active task
+    activeTasks.forEach(taskId => {
+      // Double check with tmux
+      if (!isSessionRunning(taskId)) {
+        return;
+      }
+
+      const logFile = path.join(LOGS_DIR, `${taskId}.log`);
+      if (fs.existsSync(logFile)) {
+        try {
+          const stats = fs.statSync(logFile);
+          const lastActivity = stats.mtimeMs;
+          const timeSinceActivity = Date.now() - lastActivity;
+
+          // Heuristic: If silence > 2 seconds, assume waiting for input
+          // This works well for AI agents that output chunks of text then stop at a prompt
+          const isWaiting = timeSinceActivity > 2000;
+
+          // Only update if changed or new
+          runtimeSessionStates.set(taskId, {
+            taskId,
+            lastActivity,
+            isWaiting
+          });
+        } catch (e) {
+          // file access error
+        }
+      }
+    });
+
+    // Cleanup states for tasks that are no longer running
+    for (const [taskId] of runtimeSessionStates) {
+      if (!activeTasks.includes(taskId)) {
+        runtimeSessionStates.delete(taskId);
+      }
+    }
+  } catch (e) {
+    console.error('Error in monitorSessions:', e);
+  }
+}
+
+// Run monitor every 1 second
+setInterval(monitorSessions, 1000);
+
+app.get('/api/sessions/status-all', (req, res) => {
+  const result = {};
+  for (const [taskId, state] of runtimeSessionStates) {
+    result[taskId] = state;
+  }
   res.json(result);
 });
 
@@ -1727,6 +1911,142 @@ app.post('/api/files/rename', (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
+
+// ============================================
+// Attachment Management for Task Descriptions
+// ============================================
+
+// Upload base64 image and return the file path
+app.post('/api/attachments/upload', (req, res) => {
+  const { image, taskId } = req.body;
+
+  if (!image) {
+    return res.status(400).json({ error: 'Image data is required' });
+  }
+
+  try {
+    // Extract the base64 data (remove data:image/xxx;base64, prefix)
+    const matches = image.match(/^data:image\/([a-zA-Z]+);base64,(.+)$/);
+    if (!matches) {
+      return res.status(400).json({ error: 'Invalid image data format' });
+    }
+
+    const imageType = matches[1];
+    const base64Data = matches[2];
+
+    // Generate unique filename
+    const uniqueSuffix = Date.now() + '-' + crypto.randomBytes(6).toString('hex');
+    const filename = `img-${taskId || 'temp'}-${uniqueSuffix}.${imageType}`;
+    const filePath = path.join(ATTACHMENTS_DIR, filename);
+
+    // Save the image
+    fs.writeFileSync(filePath, base64Data, 'base64');
+
+    // Return the relative path that can be used to serve the file
+    const relativePath = `/api/attachments/file/${filename}`;
+    const absolutePath = filePath;
+
+    console.log('[ATTACHMENT] Uploaded image:', filename);
+    res.json({
+      success: true,
+      filename,
+      relativePath,
+      absolutePath
+    });
+  } catch (e) {
+    console.error('[ATTACHMENT] Upload error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Serve attachment files
+app.get('/api/attachments/file/:filename', (req, res) => {
+  const { filename } = req.params;
+  const filePath = path.join(ATTACHMENTS_DIR, filename);
+
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json({ error: 'File not found' });
+  }
+
+  res.sendFile(filePath);
+});
+
+// Delete attachment file
+app.delete('/api/attachments/file/:filename', (req, res) => {
+  const { filename } = req.params;
+  const filePath = path.join(ATTACHMENTS_DIR, filename);
+
+  try {
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+      console.log('[ATTACHMENT] Deleted file:', filename);
+    }
+    res.json({ success: true });
+  } catch (e) {
+    console.error('[ATTACHMENT] Delete error:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Extract image paths from HTML description
+function extractImagePathsFromHtml(html) {
+  const imagePaths = [];
+  if (!html) return imagePaths;
+
+  // Match img tags with src attributes
+  const imgRegex = /<img[^>]+src=["']([^"']+)["'][^>]*>/gi;
+  let match;
+
+  while ((match = imgRegex.exec(html)) !== null) {
+    const src = match[1];
+
+    // Check if it's our attachment URL
+    if (src.includes('/api/attachments/file/')) {
+      const filename = src.split('/').pop();
+      const absolutePath = path.join(ATTACHMENTS_DIR, filename);
+      imagePaths.push({
+        type: 'image',
+        path: absolutePath,
+        filename: filename
+      });
+    } else if (src.startsWith('data:image/')) {
+      // For base64 images, we should upload them first
+      // This will be handled by the frontend before starting session
+      console.log('[ATTACHMENT] Found base64 image that needs to be uploaded');
+    }
+  }
+
+  return imagePaths;
+}
+
+// Clean up attachments for a specific task
+function cleanupTaskAttachments(taskId, description) {
+  // Get all image paths from the description
+  const currentAttachments = extractImagePathsFromHtml(description || '');
+
+  // Get all files in attachments directory
+  let allFiles = [];
+  try {
+    allFiles = fs.readdirSync(ATTACHMENTS_DIR);
+  } catch (e) {
+    return;
+  }
+
+  // Delete files that belong to this task but are not in current description
+  allFiles.forEach(file => {
+    if (file.includes(`img-${taskId}-`) || file.startsWith(`img-${taskId}-`)) {
+      const isStillUsed = currentAttachments.some(att => att.filename === file);
+      if (!isStillUsed) {
+        try {
+          fs.unlinkSync(path.join(ATTACHMENTS_DIR, file));
+          console.log('[ATTACHMENT] Cleaned up orphaned file:', file);
+        } catch (e) {
+          console.error('[ATTACHMENT] Error deleting file:', e);
+        }
+      }
+    }
+  });
+}
 
 // ============================================
 // Get single board with all details
