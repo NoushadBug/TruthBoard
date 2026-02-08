@@ -92,7 +92,8 @@ const state = {
   bulk: {
     enabled: false,
     selectedTaskIds: new Set()
-  }
+  },
+  taskAttachments: [] // Temporary storage for attachments when editing task
 };
 
 // Format file size
@@ -561,8 +562,12 @@ function renderColumn(status, title, color, totalColumns, index) {
     <div class="column is-${columnWidth}">
       <div class="card">
         <div class="column-header" style="background: ${color};">
-          <span>${title}</span>
-          <span class="count">${count}</span>
+          <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
+            <span>${title}</span>
+            <div style="display: flex; align-items: center; gap: 0.5rem;">
+              <span class="count">${count}</span>
+            </div>
+          </div>
         </div>
         <div class="card-content p-2" id="${status}" style="min-height: 200px; max-height: calc(100vh - 280px); overflow-y: auto;">
           ${tasks.map(task => renderTaskCard(task)).join('')}
@@ -592,6 +597,14 @@ function renderTaskCard(task) {
           <p class="subtitle is-7 text-muted" style="margin-bottom: 0.25rem;">${task.projectName}</p>
         </div>
         ${task.description ? `<p class="text-secondary is-size-7 mb-2" style="margin-bottom: 0.5rem; margin-top: 0.5rem;">${task.description.substring(0, 100)}${task.description.length > 100 ? '...' : ''}</p>` : ''}
+        ${task.priority ? `
+          <span class="priority-tag" style="display: inline-block; padding: 0.125rem 0.5rem; border-radius: 4px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; margin-right: 0.5rem; ${
+            task.priority === 'urgent' ? 'background: #ff4757; color: white;' :
+            task.priority === 'high' ? 'background: #ff6b6b; color: white;' :
+            task.priority === 'medium' ? 'background: #ffa502; color: white;' :
+            'background: #1e90ff; color: white;'
+          }">${task.priority}</span>
+        ` : ''}
         ${task.sessionRunning ? '<span class="status-tag running"><i class="bx bx-loader-alt bx-spin" style="margin-right: 4px;"></i>Session Running</span>' : ''}
       </div>
       <footer class="card-footer">
@@ -610,16 +623,24 @@ function renderTaskCard(task) {
               <i class="bx bx-edit"></i>
             </button>
           </div>
-          <div class="task-actions-secondary">
-            <button class="task-action-btn" onclick="event.stopPropagation(); handleTaskAction('${task.id}', 'vscode')" title="VS Code">
-              <i class="bx bx-code-alt"></i>
+          <div class="task-actions-secondary-wrapper">
+            <button class="task-action-chevron" title="More actions">
+              <i class="bx bx-chevron-right"></i>
             </button>
-            <button class="task-action-btn" onclick="event.stopPropagation(); handleTaskAction('${task.id}', 'editTask')" title="Edit Task">
-              <i class="bx bx-pencil"></i>
-            </button>
-            <button class="task-action-btn task-action-btn-danger" onclick="event.stopPropagation(); handleTaskAction('${task.id}', 'delete')" title="Delete">
-              <i class="bx bx-trash"></i>
-            </button>
+            <div class="task-actions-secondary">
+              <button class="task-action-btn" onclick="event.stopPropagation(); handleTaskAction('${task.id}', 'vscode')" title="VS Code">
+                <i class="bx bx-code-alt"></i>
+              </button>
+              <button class="task-action-btn" onclick="event.stopPropagation(); handleTaskAction('${task.id}', 'editTask')" title="Edit Task">
+                <i class="bx bx-pencil"></i>
+              </button>
+              <button class="task-action-btn" onclick="event.stopPropagation(); handleTaskAction('${task.id}', 'duplicate')" title="Duplicate">
+                <i class="bx bx-copy"></i>
+              </button>
+              <button class="task-action-btn task-action-btn-danger" onclick="event.stopPropagation(); handleTaskAction('${task.id}', 'delete')" title="Delete">
+                <i class="bx bx-trash"></i>
+              </button>
+            </div>
           </div>
         </div>
       </footer>
@@ -674,8 +695,8 @@ window.handleTaskAction = async function (taskId, action) {
         if (!task) return;
         const aiConfig = task.aiAgent || defaultAIConfig;
 
-        // Build task attachments (empty for now - can be extended for image/file attachments)
-        const taskAttachments = [];
+        // Build task attachments - include both file/folder attachments from the task
+        const taskAttachments = task.attachments || [];
 
         // Check if task is in 'todo' status and move to 'inprogress'
         let needsStatusUpdate = false;
@@ -740,6 +761,25 @@ window.handleTaskAction = async function (taskId, action) {
       case 'editTask':
         editTask(taskId);
         return; // Don't refresh
+      case 'duplicate': {
+        const task = findTask(taskId);
+        if (!task) return;
+        const proj = findProjectByTask(taskId);
+        if (!proj) return;
+
+        // Create a copy of the task with "- Copy" suffix
+        const duplicatedTask = {
+          title: task.title + ' (Copy)',
+          description: task.description || '',
+          aiAgent: { ...task.aiAgent },
+          attachments: task.attachments ? [...task.attachments] : [],
+          priority: task.priority || null
+        };
+
+        await API.createTask(state.currentBoard.id, proj.id, duplicatedTask.title, duplicatedTask.description, duplicatedTask.aiAgent, duplicatedTask.attachments, null, duplicatedTask.priority);
+        showToast('Task duplicated!', 'success');
+        break;
+      }
       case 'delete':
         if (!confirm('Delete this task?')) return;
         const proj = findProjectByTask(taskId);
@@ -762,6 +802,70 @@ window.handleTaskCardClick = function (event, taskId) {
 window.switchTaskDetailTab = switchTaskDetailTab;
 window.refreshTaskLogs = refreshTaskLogs;
 window.openTaskDetailModal = openTaskDetailModal;
+
+// Export board to CSV
+window.exportBoardToCSV = function() {
+  if (!state.currentBoard) {
+    showToast('No board selected', 'warning');
+    return;
+  }
+
+  // Collect all tasks from the board
+  const tasks = [];
+  state.currentBoard.projects?.forEach(proj => {
+    proj.tasks.forEach(task => {
+      tasks.push({
+        title: task.title || '',
+        description: task.description || '',
+        status: task.status || '',
+        project: proj.name || '',
+        projectPath: task.projectPath || '',
+        priority: task.priority || '',
+        createdAt: task.createdAt || '',
+        attachments: task.attachments?.length || 0
+      });
+    });
+  });
+
+  if (tasks.length === 0) {
+    showToast('No tasks to export', 'warning');
+    return;
+  }
+
+  // Create CSV content
+  const headers = ['Title', 'Description', 'Status', 'Project', 'Project Path', 'Priority', 'Created At', 'Attachments'];
+  const csvRows = [headers.join(',')];
+
+  tasks.forEach(task => {
+    const row = [
+      `"${(task.title || '').replace(/"/g, '""')}"`,
+      `"${(task.description || '').replace(/"/g, '""').replace(/\n/g, ' ')}"`,
+      `"${task.status}"`,
+      `"${task.project}"`,
+      `"${task.projectPath}"`,
+      `"${task.priority}"`,
+      `"${task.createdAt}"`,
+      `"${task.attachments}"`
+    ];
+    csvRows.push(row.join(','));
+  });
+
+  const csvContent = csvRows.join('\n');
+
+  // Create blob and download
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.setAttribute('href', url);
+  link.setAttribute('download', `${state.currentBoard.name.replace(/[^a-z0-9]/gi, '_')}_tasks_${Date.now()}.csv`);
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+
+  showToast(`Exported ${tasks.length} tasks to CSV!`, 'success');
+};
 
 // Project operations
 function renderProjectsModal() {
@@ -1122,9 +1226,20 @@ function editTask(taskId) {
   }
 
   const aiConfig = task.aiAgent || defaultAIConfig;
-  document.getElementById('aiAutoStart').checked = aiConfig.autoStart;
+  // Set radio button based on shellOnly setting
+  if (aiConfig.shellOnly) {
+    document.getElementById('aiShellOnly').checked = true;
+  } else {
+    document.getElementById('aiAutoStart').checked = true;
+  }
   document.getElementById('aiExecutor').value = aiConfig.executor;
-  document.getElementById('aiShellOnly').checked = aiConfig.shellOnly;
+
+  // Load task attachments
+  state.taskAttachments = task.attachments ? [...task.attachments] : [];
+  renderTaskAttachments();
+
+  // Load priority
+  document.getElementById('taskPriority').value = task.priority || '';
 
   openModal('modal-task');
 }
@@ -1163,6 +1278,29 @@ function openTaskDetailModal(taskId) {
   statusBadge.innerHTML = `<span class="tag ${statusColors[task.status] || 'is-info'}">${statusLabels[task.status] || task.status}</span>`;
 
   document.getElementById('taskDetailPath').textContent = proj.path;
+
+  // Display priority
+  const priorityEl = document.getElementById('taskDetailPriority');
+  if (task.priority) {
+    const priorityColors = {
+      'low': 'is-info',
+      'medium': 'is-warning',
+      'high': 'is-danger',
+      'urgent': 'is-danger'
+    };
+    const priorityLabels = {
+      'low': 'Low',
+      'medium': 'Medium',
+      'high': 'High',
+      'urgent': 'Urgent'
+    };
+    priorityEl.innerHTML = `<span class="tag ${priorityColors[task.priority] || ''}">${priorityLabels[task.priority] || task.priority}</span>`;
+  } else {
+    priorityEl.innerHTML = '<span class="text-muted">No priority</span>';
+  }
+
+  // Render attachments
+  renderTaskDetailAttachments(task.attachments || []);
 
   // Reset to details tab
   switchTaskDetailTab('details');
@@ -1318,6 +1456,7 @@ function initXTerm() {
     cursorBlink: true,
     fontSize: 14,
     fontFamily: 'Cascadia Code, monospace, "Courier New"',
+    scrollback: 10000,
     theme: {
       background: '#1e1e1e',
       foreground: '#d4d4d4',
@@ -1687,11 +1826,18 @@ async function saveTask() {
   const cleanTaskId = editId ? editId.replace('task-', '') : 'temp-' + Date.now();
   description = await processBase64Images(description, cleanTaskId);
 
+  // Radio buttons: only one will be checked
+  const isShellOnly = document.getElementById('aiShellOnly')?.checked ?? false;
   const aiAgent = {
-    autoStart: document.getElementById('aiAutoStart')?.checked ?? true,
+    autoStart: !isShellOnly,
     executor: document.getElementById('aiExecutor')?.value || 'CLAUDE_CODE',
-    shellOnly: document.getElementById('aiShellOnly')?.checked ?? false
+    shellOnly: isShellOnly
   };
+
+  // Get priority
+  const prioritySelect = document.getElementById('taskPriority');
+  const priority = prioritySelect?.value || null;
+  console.log('[SAVE TASK] Priority value:', priority, 'from select:', prioritySelect?.value);
 
   // Find project by name (case-insensitive)
   const project = state.currentBoard?.projects.find(p =>
@@ -1712,10 +1858,10 @@ async function saveTask() {
   try {
     if (editId) {
       const proj = findProjectByTask(editId);
-      await API.updateTask(state.currentBoard.id, proj.id, editId, title, description, null, aiAgent);
+      await API.updateTask(state.currentBoard.id, proj.id, editId, title, description, null, aiAgent, state.taskAttachments, priority);
       showToast('Task updated!', 'success');
     } else {
-      await API.createTask(state.currentBoard.id, projectId, title, description, aiAgent);
+      await API.createTask(state.currentBoard.id, projectId, title, description, aiAgent, state.taskAttachments, priority);
       showToast('Task created!', 'success');
     }
     closeModal('modal-task');
@@ -1737,9 +1883,16 @@ function clearTaskForm() {
     state.quill.editor.setText('');
   }
 
+  // Reset radio button to default (auto-start)
   document.getElementById('aiAutoStart').checked = true;
   document.getElementById('aiExecutor').value = 'CLAUDE_CODE';
-  document.getElementById('aiShellOnly').checked = false;
+
+  // Clear task attachments
+  state.taskAttachments = [];
+  renderTaskAttachments();
+
+  // Clear priority
+  document.getElementById('taskPriority').value = '';
 
   // Reset modal title to default
   const modalTitle = document.getElementById('taskModalTitle');
@@ -1770,6 +1923,95 @@ function openAddTaskModal() {
   openModal('modal-task');
 }
 window.openAddTaskModal = openAddTaskModal;
+
+// ============================================
+// File & Folder Attachment Functions
+// ============================================
+
+// Render attachments list in task modal
+function renderTaskAttachments() {
+  const container = document.getElementById('taskAttachmentsList');
+  if (!container) return;
+
+  if (state.taskAttachments.length === 0) {
+    container.innerHTML = '<p class="help is-size-7 text-muted">No attachments</p>';
+    return;
+  }
+
+  container.innerHTML = state.taskAttachments.map((att, index) => {
+    const icon = att.type === 'folder' ? 'bx-folder' : 'bx-file';
+    const label = att.type === 'folder' ? 'Folder' : 'File';
+    return `
+      <div class="attachment-item" style="display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem; background: #f8f8f8; border: 1px solid var(--border-black); border-radius: 4px; margin-bottom: 0.5rem;">
+        <span class="icon is-small"><i class="bx ${icon}"></i></span>
+        <span class="is-size-7" style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${att.path}">${att.path}</span>
+        <button class="delete is-small" onclick="removeTaskAttachment(${index})" aria-label="Remove"></button>
+      </div>
+    `;
+  }).join('');
+}
+
+// Add file attachment
+window.addFileAttachment = async function() {
+  try {
+    const result = await API.pickFile();
+    if (result.success && result.path) {
+      state.taskAttachments.push({
+        type: 'file',
+        path: result.path
+      });
+      renderTaskAttachments();
+      showToast('File attached!', 'success');
+    }
+  } catch (err) {
+    showToast('Failed to pick file: ' + err.message, 'danger');
+  }
+};
+
+// Add folder attachment
+window.addFolderAttachment = async function() {
+  try {
+    const result = await API.pickFolder();
+    if (result.success && result.path) {
+      state.taskAttachments.push({
+        type: 'folder',
+        path: result.path
+      });
+      renderTaskAttachments();
+      showToast('Folder attached!', 'success');
+    }
+  } catch (err) {
+    showToast('Failed to pick folder: ' + err.message, 'danger');
+  }
+};
+
+// Remove attachment
+window.removeTaskAttachment = function(index) {
+  state.taskAttachments.splice(index, 1);
+  renderTaskAttachments();
+};
+
+// Render attachments in task detail modal (read-only view)
+function renderTaskDetailAttachments(attachments) {
+  const container = document.getElementById('taskDetailAttachments');
+  if (!container) return;
+
+  if (!attachments || attachments.length === 0) {
+    container.innerHTML = '<p class="text-muted is-size-7">No attachments</p>';
+    return;
+  }
+
+  container.innerHTML = attachments.map(att => {
+    const icon = att.type === 'folder' ? 'bx-folder' : 'bx-file';
+    const label = att.type === 'folder' ? 'Folder' : 'File';
+    return `
+      <div class="attachment-item-detail" style="display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem; background: #f8f8f8; border: 1px solid var(--border-black); border-radius: 4px; margin-bottom: 0.5rem;">
+        <span class="icon is-small"><i class="bx ${icon}"></i></span>
+        <span class="is-size-7" style="flex: 1; overflow: hidden; text-overflow: ellipsis;" title="${att.path}">${att.path}</span>
+      </div>
+    `;
+  }).join('');
+}
 
 // Monaco Editor
 async function openMonaco(taskId) {

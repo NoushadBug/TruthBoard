@@ -311,7 +311,7 @@ app.post('/api/boards', (req, res) => {
 
 app.put('/api/boards/:id', (req, res) => {
   const { id } = req.params;
-  const { name, description, columns } = req.body;
+  const { name, description, columns, projects } = req.body;
 
   const boards = loadBoards();
   const board = boards.find(b => b.id === id);
@@ -323,6 +323,7 @@ app.put('/api/boards/:id', (req, res) => {
   if (name) board.name = name;
   if (description !== undefined) board.description = description;
   if (columns) board.columns = columns;
+  if (projects) board.projects = projects;
 
   saveBoards(boards);
   res.json(board);
@@ -444,7 +445,7 @@ app.delete('/api/boards/:boardId/projects/:projectId', (req, res) => {
 
 app.post('/api/boards/:boardId/projects/:projectId/tasks', (req, res) => {
   const { boardId, projectId } = req.params;
-  const { title, description } = req.body;
+  const { title, description, attachments } = req.body;
 
   if (!title) {
     return res.status(400).json({ error: 'Title is required' });
@@ -472,6 +473,8 @@ app.post('/api/boards/:boardId/projects/:projectId/tasks', (req, res) => {
     projectPath: project.path,
     sessionRunning: false,
     aiAgent: req.body.aiAgent || { autoStart: true, executor: 'CLAUDE_CODE', shellOnly: false },
+    attachments: attachments || [], // File and folder attachments
+    priority: req.body.priority || null,
     sessionInfo: {
       sessionName: `truthB-task-${Date.now()}`,
       sessionStartedAt: null,
@@ -490,7 +493,7 @@ app.post('/api/boards/:boardId/projects/:projectId/tasks', (req, res) => {
 
 app.put('/api/boards/:boardId/projects/:projectId/tasks/:taskId', (req, res) => {
   const { boardId, projectId, taskId } = req.params;
-  const { title, description, status } = req.body;
+  const { title, description, status, attachments } = req.body;
 
   const boards = loadBoards();
   const board = boards.find(b => b.id === boardId);
@@ -513,6 +516,8 @@ app.put('/api/boards/:boardId/projects/:projectId/tasks/:taskId', (req, res) => 
   if (description !== undefined) task.description = description;
   if (status) task.status = status;
   if (req.body.aiAgent !== undefined) task.aiAgent = req.body.aiAgent;
+  if (attachments !== undefined) task.attachments = attachments;
+  if (req.body.priority !== undefined) task.priority = req.body.priority;
 
   saveBoards(boards);
   res.json(task);
@@ -1697,6 +1702,52 @@ app.get('/api/folder/pick', (req, res) => {
     res.status(500).json({
       success: false,
       error: 'Folder picker dialog not available. Please install zenity: sudo apt install zenity',
+      details: lastError?.message
+    });
+  }
+});
+
+// File Picker - Native dialog for selecting files
+app.get('/api/file/pick', (req, res) => {
+  // Try different file picker dialogs based on desktop environment
+  const commands = [
+    // zenity (GNOME, XFCE, MATE)
+    'zenity --file-selection --title="Select File"',
+    // kdialog (KDE)
+    'kdialog --getopenfilename --title="Select File"',
+    // yad (lightweight alternative)
+    'yad --file-selection --title="Select File"'
+  ];
+
+  let selectedPath = null;
+  let lastError = null;
+
+  for (const cmd of commands) {
+    try {
+      const result = execSync(cmd, {
+        encoding: 'utf-8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        timeout: 30000 // 30 second timeout
+      }).trim();
+
+      // Remove any trailing newlines and handle result
+      if (result && result.length > 0) {
+        selectedPath = result;
+        break;
+      }
+    } catch (e) {
+      lastError = e;
+      // Try next command
+    }
+  }
+
+  if (selectedPath) {
+    res.json({ success: true, path: selectedPath });
+  } else {
+    // If no dialog worked, return error with suggestion
+    res.status(500).json({
+      success: false,
+      error: 'File picker dialog not available. Please install zenity: sudo apt install zenity',
       details: lastError?.message
     });
   }

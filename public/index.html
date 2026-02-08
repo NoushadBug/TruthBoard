@@ -70,6 +70,12 @@
                 <span>NEW BOARD</span>
               </span>
             </button>
+            <button class="button is-small" onclick="exportBoardToCSV()">
+              <span class="button-icon-text">
+                <i class="bx bx-download"></i>
+                <span>EXPORT CSV</span>
+              </span>
+            </button>
           </div>
         </div>
       </div>
@@ -289,20 +295,34 @@
             <!-- Hidden textarea for form submission compatibility -->
             <textarea id="taskDescription" style="display: none;"></textarea>
             <!-- Quill Editor Container -->
-            <div id="quill-editor-container" style="height: 150px; background: var(--bg-card); border: var(--border-width) solid var(--border-black); border-radius: 6px;"></div>
+            <div id="quill-editor-container" style="min-height: 150px; resize: vertical; overflow: auto;"></div>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label">PRIORITY</label>
+          <div class="control">
+            <div class="select is-fullwidth">
+              <select id="taskPriority">
+                <option value="">No Priority</option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </select>
+            </div>
           </div>
         </div>
         <div class="field">
           <label class="label">AI AGENT CONFIGURATION</label>
           <div class="control">
-            <label class="checkbox">
-              <input type="checkbox" id="aiAutoStart" checked>
+            <label class="radio">
+              <input type="radio" name="aiMode" id="aiAutoStart" value="autoStart" checked>
               AUTO-START CLAUDE CODE
             </label>
           </div>
           <div class="control mt-2">
-            <label class="checkbox">
-              <input type="checkbox" id="aiShellOnly">
+            <label class="radio">
+              <input type="radio" name="aiMode" id="aiShellOnly" value="shellOnly">
               SHELL ONLY (NO AI)
             </label>
           </div>
@@ -321,6 +341,24 @@
                 <option value="DROID">DROID</option>
               </select>
             </div>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label">FILE & FOLDER ATTACHMENTS</label>
+          <p class="help is-size-7 mb-2">Attach files and folders to send their absolute paths to the AI session.</p>
+          <div class="buttons">
+            <button type="button" class="button is-small" onclick="addFileAttachment()">
+              <span class="icon"><i class="bx bx-file"></i></span>
+              <span>Add File</span>
+            </button>
+            <button type="button" class="button is-small" onclick="addFolderAttachment()">
+              <span class="icon"><i class="bx bx-folder"></i></span>
+              <span>Add Folder</span>
+            </button>
+          </div>
+          <div id="taskAttachmentsList" style="margin-top: 0.5rem;">
+            <!-- Attachments will be rendered here -->
+            <p class="help is-size-7 text-muted">No attachments</p>
           </div>
         </div>
       </section>
@@ -367,6 +405,14 @@
             </div>
           </div>
 
+          <!-- Priority Section -->
+          <div class="task-detail-section">
+            <div class="task-detail-field-group">
+              <label class="label">Priority</label>
+              <div id="taskDetailPriority" class="task-detail-priority"></div>
+            </div>
+          </div>
+
           <!-- Description Section -->
           <div class="task-detail-section">
             <div class="task-detail-field-group">
@@ -380,6 +426,16 @@
             <div class="task-detail-field-group">
               <label class="label">Project Path</label>
               <p id="taskDetailPath" class="task-detail-path"></p>
+            </div>
+          </div>
+
+          <!-- Attachments Section -->
+          <div class="task-detail-section">
+            <div class="task-detail-field-group">
+              <label class="label">Attachments</label>
+              <div id="taskDetailAttachments" class="task-detail-attachments">
+                <!-- Attachments will be rendered here -->
+              </div>
             </div>
           </div>
         </div>

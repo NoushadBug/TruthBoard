@@ -36,10 +36,10 @@ const API = {
       body: JSON.stringify({ name, description })
     });
   },
-  updateBoard(id, name, description, columns) {
+  updateBoard(id, name, description, columns, projects) {
     return this.request(`/api/boards/${id}`, {
       method: 'PUT',
-      body: JSON.stringify({ name, description, columns })
+      body: JSON.stringify({ name, description, columns, projects })
     });
   },
   deleteBoard(id) {
@@ -64,16 +64,20 @@ const API = {
   },
 
   // Tasks
-  createTask(boardId, projectId, title, description, aiAgent) {
+  createTask(boardId, projectId, title, description, aiAgent, attachments = [], priority = null) {
     return this.request(`/api/boards/${boardId}/projects/${projectId}/tasks`, {
       method: 'POST',
-      body: JSON.stringify({ title, description, aiAgent })
+      body: JSON.stringify({ title, description, aiAgent, attachments, priority })
     });
   },
-  updateTask(boardId, projectId, taskId, title, description, status, aiAgent) {
+  updateTask(boardId, projectId, taskId, title, description, status, aiAgent, attachments = null, priority = null) {
+    const body = { title, description, status, aiAgent, priority };
+    if (attachments !== null) {
+      body.attachments = attachments;
+    }
     return this.request(`/api/boards/${boardId}/projects/${projectId}/tasks/${taskId}`, {
       method: 'PUT',
-      body: JSON.stringify({ title, description, status, aiAgent })
+      body: JSON.stringify(body)
     });
   },
   deleteTask(boardId, projectId, taskId) {
@@ -187,6 +191,9 @@ const API = {
   },
   pickFolder() {
     return this.request('/api/folder/pick');
+  },
+  pickFile() {
+    return this.request('/api/file/pick');
   },
   validateFolder(path) {
     return this.request(`/api/folder/validate?path=${encodeURIComponent(path)}`);

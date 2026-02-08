@@ -171,11 +171,11 @@ body::before {
 .input,
 .textarea,
 .select select {
-  background: var(--bg-card);
+  background: #eefff2;
   border: var(--border-width) solid var(--border-black);
   color: var(--text-primary);
-  border-radius: 6px;
-  box-shadow: 2px 2px 0px rgba(0, 0, 0, 0.15);
+  border-radius: 0;
+  box-shadow: 2px 2px 0px rgb(0 0 0 / 41%);
 }
 
 .input:focus,
@@ -184,6 +184,38 @@ body::before {
   border-color: var(--border-black);
   box-shadow: 2px 2px 0px var(--neo-purple);
   outline: none;
+}
+
+/* Task Modal - specific styles */
+#modal-task .input,
+#modal-task .textarea,
+#modal-task .select select {
+  background: #efe8ff;
+  border: 2px solid var(--border-black) !important;
+  border-radius: 0 !important;
+  box-shadow: none;
+}
+
+#modal-task .input:focus,
+#modal-task .textarea:focus,
+#modal-task .select select:focus {
+  border: 2px solid var(--border-black) !important;
+  box-shadow: none;
+  outline: none;
+}
+
+/* Description field control in task modal */
+#modal-task .field:has(#quill-editor-container) .control,
+#modal-task #quill-editor-container {
+  background: #efe8ff;
+  border: 2px solid var(--border-black) !important;
+  border-radius: 0 !important;
+}
+
+/* Description field control background */
+.field:has(#quill-editor-container) .control,
+#quill-editor-container {
+  background: #eefff2;
 }
 
 .select.is-dark select {
@@ -397,13 +429,66 @@ kbd {
 .task-actions-main {
   display: flex;
   flex: 1;
+  gap: 0;
+}
+
+/* Task Actions - Secondary Wrapper */
+.task-actions-secondary-wrapper {
+  display: flex;
+  align-items: center;
+  position: relative;
 }
 
 /* Task Actions - Secondary (right side) */
 .task-actions-secondary {
   display: flex;
+  gap: 0;
   border-left: none;
   border-right: none;
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(20px);
+  transition: all 0.2s ease;
+  pointer-events: none;
+}
+
+.task-actions-secondary-wrapper:hover .task-actions-secondary {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(0);
+  pointer-events: auto;
+}
+
+/* Chevron button for reveal */
+.task-action-chevron {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  min-width: 32px;
+  background: var(--bg-card);
+  border: none;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-size: 1.25rem;
+  opacity: 0.6;
+}
+
+.task-action-chevron:hover {
+  opacity: 1;
+  color: var(--neo-purple);
+  background: #F0F0FF;
+}
+
+.task-actions-secondary-wrapper:hover .task-action-chevron {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .task-action-btn {
@@ -411,7 +496,7 @@ kbd {
   align-items: center;
   justify-content: center;
   height: 40px;
-  min-width: 44px;
+  min-width: 36px;
   background: var(--bg-card);
   border: none;
   border-left: none;
@@ -901,7 +986,36 @@ kbd {
 }
 
 .xterm .xterm-viewport {
-  overflow-y: auto;
+  overflow-y: auto !important;
+}
+
+.xterm .xterm-screen {
+  overflow-y: auto !important;
+}
+
+/* xterm.js scrollbar styling */
+.xterm-viewport::-webkit-scrollbar {
+  width: 12px;
+}
+
+.xterm-viewport::-webkit-scrollbar-track {
+  background: #1e1e1e;
+}
+
+.xterm-viewport::-webkit-scrollbar-thumb {
+  background: #555;
+  border-radius: 6px;
+  border: 2px solid #1e1e1e;
+}
+
+.xterm-viewport::-webkit-scrollbar-thumb:hover {
+  background: #777;
+}
+
+/* Firefox scrollbar */
+.xterm-viewport {
+  scrollbar-width: auto;
+  scrollbar-color: #555 #1e1e1e;
 }
 
 .xterm .xterm-screen {
@@ -1208,24 +1322,30 @@ kbd {
 
 /* Quill Rich Text Editor - Neobrutalism Style */
 #quill-editor-container .ql-toolbar {
-  border: var(--border-width) solid var(--border-black) !important;
+  border: none !important;
   border-bottom: none !important;
-  border-radius: 6px 6px 0 0 !important;
+  border-radius: 0 !important;
   background: #F8F8F8;
   font-family: 'Space Grotesk', sans-serif;
 }
 
 #quill-editor-container .ql-container {
-  border: var(--border-width) solid var(--border-black) !important;
-  border-radius: 0 0 6px 6px !important;
+  border: none !important;
+  border-radius: 0 !important;
   font-family: 'Space Grotesk', sans-serif;
   font-size: 0.9rem;
   background: var(--bg-card);
+  height: 100%;
 }
 
 #quill-editor-container .ql-editor {
   min-height: 100px;
   padding: 0.75rem;
+  height: auto;
+}
+
+#quill-editor-container {
+  overflow: hidden !important;
 }
 
 #quill-editor-container .ql-editor.ql-blank::before {
@@ -1288,4 +1408,50 @@ kbd {
 
 #quill-editor-container .ql-formats {
   font-weight: 600;
+}
+
+/* Task Attachments */
+.attachment-item {
+  background: #F8F8F8;
+  border: 2px solid var(--border-black);
+  border-radius: 6px;
+  padding: 0.5rem;
+  margin-bottom: 0.5rem;
+  transition: all 0.1s ease;
+}
+
+.attachment-item:hover {
+  box-shadow: 2px 2px 0px var(--border-black);
+  transform: translate(-1px, -1px);
+}
+
+.attachment-item-detail {
+  background: #F8F8F8;
+  border: 2px solid rgba(0, 0, 0, 0.5);
+  border-radius: 6px;
+  padding: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.attachment-item .delete,
+.attachment-item-detail .delete {
+  margin-left: auto;
+  background: var(--border-black);
+  border-radius: 4px;
+  width: 20px;
+  height: 20px;
+  max-height: 20px;
+  max-width: 20px;
+}
+
+.attachment-item .delete:hover,
+.attachment-item-detail .delete:hover {
+  background: var(--neo-red);
+}
+
+/* Task Detail Attachments Container */
+.task-detail-attachments {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
 }
