@@ -700,6 +700,20 @@ function renderColumn(status, title, color, totalColumns, index) {
   `;
 }
 
+// Helper function to strip HTML tags and truncate text safely
+function stripHtmlAndTruncate(html, maxLength) {
+  if (!html) return '';
+
+  // Create a temporary div to extract text content
+  const temp = document.createElement('div');
+  temp.innerHTML = html;
+  const text = temp.textContent || temp.innerText || '';
+
+  // Truncate if needed
+  if (text.length <= maxLength) return text;
+  return text.substring(0, maxLength) + '...';
+}
+
 function renderTaskCard(task) {
   const statusColor = task.status === 'done' ? 'text-success' : task.status === 'inprogress' ? 'text-warning' : 'text-info';
   const isSelected = state.bulk.selectedTaskIds.has(task.id);
@@ -719,7 +733,7 @@ function renderTaskCard(task) {
           <p class="title is-6 ${statusColor} mb-1" style="margin-bottom: 0.25rem; flex: 1;">${task.title}</p>
           <p class="subtitle is-7 text-muted" style="margin-bottom: 0.25rem;">${task.projectName}</p>
         </div>
-        ${task.description ? `<p class="text-secondary is-size-7 mb-2" style="margin-bottom: 0.5rem; margin-top: 0.5rem;">${task.description.replace(/<[^>]*>/g, '').substring(0, 100)}${task.description.replace(/<[^>]*>/g, '').length > 100 ? '...' : ''}</p>` : ''}
+        ${task.description ? `<p class="text-secondary is-size-7 mb-2" style="margin-bottom: 0.5rem; margin-top: 0.5rem;">${stripHtmlAndTruncate(task.description, 100)}</p>` : ''}
         ${task.priority ? `
           <span class="priority-tag" style="display: inline-block; padding: 0.125rem 0.5rem; border-radius: 4px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; margin-right: 0.5rem; ${
             task.priority === 'urgent' ? 'background: #ff4757; color: white;' :
