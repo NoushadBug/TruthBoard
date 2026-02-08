@@ -261,7 +261,7 @@
       }
     }
 
-    /* Task Cards */
+    /* Task Cards - Improved visibility and hierarchy */
     .task-card {
       background: var(--bg-card);
       border: var(--border-width) solid var(--border-black);
@@ -269,8 +269,9 @@
       margin-bottom: 1rem;
       cursor: grab;
       box-shadow: 2px 2px 0px var(--border-black);
-      transition: all 0.1s ease;
+      transition: all 0.15s ease;
       position: relative;
+      overflow: hidden;
     }
 
     .task-card:hover {
@@ -281,6 +282,50 @@
     .task-card.dragging {
       opacity: 0.6;
       transform: rotate(2deg);
+    }
+
+    /* Task card content - improved readability */
+    .task-card .card-content {
+      padding: 1rem;
+    }
+
+    /* Task card title - better visibility */
+    .task-card .card-content .title {
+      font-weight: 600;
+      font-size: 1rem;
+      line-height: 1.4;
+      color: var(--text-primary);
+      margin-bottom: 0.25rem !important;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-height: 2.8em;
+    }
+
+    /* Task card subtitle (project name) */
+    .task-card .card-content .subtitle {
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      margin-bottom: 0.25rem !important;
+    }
+
+    /* Task card description */
+    .task-card .card-content .text-secondary {
+      font-size: 0.85rem;
+      line-height: 1.5;
+      color: var(--text-primary);
+      opacity: 0.9;
+    }
+
+    /* Status indicators on task cards */
+    .task-card .status-tag {
+      font-size: 0.7rem;
+      padding: 0.25rem 0.6rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
     }
 
     /* Bulk Selection Styles */
@@ -576,20 +621,23 @@
 
     .modal-card-title {
       color: var(--text-primary);
-      font-weight: 700;
-      text-transform: uppercase;
+      font-weight: 600;
+      letter-spacing: 0.02em;
     }
 
     .modal-background {
       background: rgba(0, 0, 0, 0.7);
     }
 
-    /* Labels */
+    /* Labels - Improved readability */
     .label {
-      color: var(--text-primary);
-      font-weight: 700;
-      font-size: 0.875rem;
+      color: var(--text-secondary);
+      font-weight: 600;
+      font-size: 0.75rem;
       text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 0.5rem;
+      display: inline-block;
     }
 
     .help {
@@ -604,13 +652,15 @@
     }
 
     .title.is-5 {
-      font-weight: 700;
-      text-transform: uppercase;
+      font-weight: 600;
+      font-size: 1.35rem;
+      line-height: 1.4;
     }
 
     .title.is-6 {
-      font-weight: 700;
+      font-weight: 600;
       font-size: 1rem;
+      line-height: 1.4;
     }
 
     /* Override Bulma's title + subtitle margin */
@@ -619,8 +669,9 @@
     }
 
     .subtitle.is-7 {
-      font-size: 0.8125rem;
+      font-size: 0.875rem;
       font-weight: 400;
+      opacity: 0.8;
     }
 
     /* Tags */
@@ -1090,21 +1141,26 @@
       cursor: default;
     }
 
-    /* Task detail modal tabs */
+    /* Task detail modal tabs - Improved design */
     .task-detail-tabs {
       display: flex;
       border-bottom: 2px solid var(--border-black);
-      margin-bottom: 1rem;
+      margin-bottom: 1.5rem;
+      gap: 0.5rem;
     }
 
     .task-detail-tab {
-      padding: 0.75rem 1.5rem;
+      padding: 0.75rem 1.25rem;
       cursor: pointer;
-      font-weight: 700;
+      font-weight: 600;
+      font-size: 0.875rem;
       text-transform: uppercase;
+      letter-spacing: 0.03em;
       border: none;
       background: transparent;
-      transition: all 0.1s ease;
+      border-radius: 6px 6px 0 0;
+      transition: all 0.2s ease;
+      position: relative;
     }
 
     .task-detail-tab:hover {
@@ -1114,6 +1170,83 @@
     .task-detail-tab.active {
       background: var(--neo-purple);
       color: white;
+      box-shadow: 0 -2px 0 var(--border-black);
+    }
+
+    .task-detail-tab.active::after {
+      content: '';
+      position: absolute;
+      bottom: -2px;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: var(--neo-purple);
+    }
+
+    /* Task Detail Modal - Improved Field Styling */
+    .task-detail-section {
+      margin-bottom: 1.5rem;
+      padding-bottom: 1.5rem;
+      border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+    }
+
+    .task-detail-section:last-child {
+      border-bottom: none;
+    }
+
+    .task-detail-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .task-detail-field-group {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .task-detail-title {
+      font-size: 1.25rem;
+      font-weight: 600;
+      line-height: 1.4;
+      color: var(--text-primary);
+      margin: 0;
+    }
+
+    .task-detail-value {
+      font-size: 0.9rem;
+      color: var(--text-primary);
+      font-weight: 500;
+      margin: 0;
+    }
+
+    .task-detail-description {
+      font-size: 0.95rem;
+      line-height: 1.6;
+      color: var(--text-primary);
+      margin: 0;
+      white-space: pre-wrap;
+    }
+
+    .task-detail-path {
+      font-family: 'Space Mono', 'Courier New', monospace;
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      background: rgba(0, 0, 0, 0.03);
+      padding: 0.5rem 0.75rem;
+      border-radius: 4px;
+      margin: 0;
+      word-break: break-all;
+    }
+
+    .task-detail-status {
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .task-detail-status .status-tag {
+      margin: 0;
     }
 
     /* Terminal output styling */
@@ -1543,7 +1676,7 @@
     <div class="modal-background" data-close="modal-task-detail"></div>
     <div class="modal-card is-xlarge">
       <header class="modal-card-head">
-        <p class="modal-card-title" id="taskDetailTitle">TASK DETAILS</p>
+        <p class="modal-card-title" id="taskDetailTitle">Task Details</p>
         <button class="delete" data-close="modal-task-detail" aria-label="close"></button>
       </header>
       <section class="modal-card-body" style="height: calc(100% - 160px); overflow-y: auto;">
@@ -1552,25 +1685,40 @@
           <button class="task-detail-tab" data-tab="logs">Terminal Logs</button>
         </div>
         <div id="task-detail-content-details">
-          <div class="field">
-            <label class="label">TASK TITLE</label>
-            <p id="taskDetailTitleText" class="title is-5"></p>
+          <!-- Task Title Section -->
+          <div class="task-detail-section">
+            <div class="task-detail-field-group">
+              <label class="label">Title</label>
+              <p id="taskDetailTitleText" class="task-detail-title"></p>
+            </div>
           </div>
-          <div class="field">
-            <label class="label">PROJECT</label>
-            <p id="taskDetailProject" class="subtitle is-6"></p>
+
+          <!-- Status and Project Section -->
+          <div class="task-detail-row">
+            <div class="task-detail-field-group">
+              <label class="label">Status</label>
+              <div id="taskDetailStatus" class="task-detail-status"></div>
+            </div>
+            <div class="task-detail-field-group">
+              <label class="label">Project</label>
+              <p id="taskDetailProject" class="task-detail-value"></p>
+            </div>
           </div>
-          <div class="field">
-            <label class="label">DESCRIPTION</label>
-            <p id="taskDetailDescription" class="text-secondary"></p>
+
+          <!-- Description Section -->
+          <div class="task-detail-section">
+            <div class="task-detail-field-group">
+              <label class="label">Description</label>
+              <div id="taskDetailDescription" class="task-detail-description"></div>
+            </div>
           </div>
-          <div class="field">
-            <label class="label">STATUS</label>
-            <p id="taskDetailStatus"></p>
-          </div>
-          <div class="field">
-            <label class="label">PROJECT PATH</label>
-            <p id="taskDetailPath" class="is-family-monaco is-size-7"></p>
+
+          <!-- Project Path Section -->
+          <div class="task-detail-section">
+            <div class="task-detail-field-group">
+              <label class="label">Project Path</label>
+              <p id="taskDetailPath" class="task-detail-path"></p>
+            </div>
           </div>
         </div>
         <div id="task-detail-content-logs" style="display: none;">
