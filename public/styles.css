@@ -247,6 +247,14 @@ body::before {
 
 [data-theme="dark"] body::before {
   opacity: 0.85;
+  background-image:
+    /* Grid lines pattern - light in dark theme */
+    linear-gradient(rgba(255, 255, 255, var(--grid-line-opacity)) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, var(--grid-line-opacity)) 1px, transparent 1px),
+    /* Dark gradient overlay */
+    radial-gradient(ellipse at 20% 30%, var(--gradient-overlay-1) 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 70%, var(--gradient-overlay-2) 0%, transparent 50%),
+    radial-gradient(ellipse at 50% 50%, var(--gradient-overlay-3) 0%, transparent 60%);
 }
 
 /* Navbar */
