@@ -1462,7 +1462,12 @@ kbd {
 }
 
 [data-theme="dark"] .task-detail-tab.active {
+  background: #4a4a4a;
   color: white;
+}
+
+[data-theme="dark"] .task-detail-tab.active::after {
+  background: #4a4a4a;
 }
 
 .task-detail-tab.active {
