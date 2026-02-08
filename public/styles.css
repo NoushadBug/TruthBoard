@@ -108,14 +108,14 @@
   --text-muted: #888888;
 
   /* Gradient backgrounds - dark mode */
-  --gradient-bg-1: rgba(75, 70, 120, 0.47);
-  --gradient-bg-2: rgba(50, 100, 70, 0.52);
+  --gradient-bg-1: rgba(30, 30, 50, 0.6);
+  --gradient-bg-2: rgba(25, 40, 45, 0.5);
 
   /* Grid overlay - dark mode */
   --grid-line-opacity: 0.08;
-  --gradient-overlay-1: rgba(80, 80, 80, 0.4);
-  --gradient-overlay-2: rgba(70, 70, 70, 0.3);
-  --gradient-overlay-3: rgba(60, 60, 60, 0.2);
+  --gradient-overlay-1: rgba(50, 50, 70, 0.5);
+  --gradient-overlay-2: rgba(40, 40, 60, 0.4);
+  --gradient-overlay-3: rgba(30, 30, 50, 0.3);
 
   /* Specialized backgrounds - dark mode */
   --column-bg-todo: #4a2020;
@@ -222,6 +222,11 @@ body {
   transition: background 0.3s ease, color 0.3s ease;
 }
 
+[data-theme="dark"] html,
+[data-theme="dark"] body {
+  background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #1a1a2e 100%);
+}
+
 /* Graph-styled gradient ash background */
 body::before {
   content: '';
@@ -242,6 +247,11 @@ body::before {
   opacity: 1;
   pointer-events: none;
   z-index: -1;
+  transition: opacity 0.3s ease;
+}
+
+[data-theme="dark"] body::before {
+  opacity: 0.6;
 }
 
 /* Navbar */
