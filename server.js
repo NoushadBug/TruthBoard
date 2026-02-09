@@ -1146,7 +1146,7 @@ function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', t
 
       // Map executor to command
       const executorCommands = {
-        'CLAUDE_CODE': 'claude',
+        'CLAUDE_CODE': 'claude --dangerously-skip-permissions',
         'AMP': 'amp',
         'GEMINI': 'gemini',
         'CODEX': 'codex',
@@ -1157,7 +1157,7 @@ function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', t
         'DROID': 'droid'
       };
 
-      cmd = executorCommands[executor] || aiAgentConfig.customCommand || 'claude';
+      cmd = executorCommands[executor] || aiAgentConfig.customCommand || 'claude --dangerously-skip-permissions';
 
       // Start the AI agent
       execSync(

@@ -267,14 +267,6 @@ function openModal(id) {
 function closeModal(id) {
   const modal = document.getElementById(id);
   if (modal) modal.classList.remove('is-active');
-}
-
-// Close all open modals
-function closeAllModals() {
-  document.querySelectorAll('.modal.is-active').forEach(modal => {
-    modal.classList.remove('is-active');
-  });
-}
 
   // Clean up live server polling when closing Monaco modal
   if (id === 'modal-monaco' || id === 'monaco') {
@@ -345,6 +337,13 @@ function closeAllModals() {
     state.monaco.fileTree = {};
     state.monaco.expandedFolders.clear();
   }
+}
+
+// Close all open modals
+function closeAllModals() {
+  document.querySelectorAll('.modal.is-active').forEach(modal => {
+    modal.classList.remove('is-active');
+  });
 }
 
 // Board operations
