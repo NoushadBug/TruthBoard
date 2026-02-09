@@ -477,12 +477,12 @@
   <!-- Task Detail Modal -->
   <div id="modal-task-detail" class="modal">
     <div class="modal-background" data-close="modal-task-detail"></div>
-    <div class="modal-card is-xlarge">
+    <div class="modal-card is-xlarge" style="height: 90vh; display: flex; flex-direction: column;">
       <header class="modal-card-head">
         <p class="modal-card-title" id="taskDetailTitle">Task Details</p>
         <button class="delete" data-close="modal-task-detail" aria-label="close"></button>
       </header>
-      <section class="modal-card-body" style="height: calc(100% - 160px); overflow-y: auto;">
+      <section class="modal-card-body" style="flex: 1; overflow-y: auto;">
         <div class="task-detail-tabs">
           <button class="task-detail-tab active" data-tab="details">Details</button>
           <button class="task-detail-tab" data-tab="logs">Terminal Logs</button>
