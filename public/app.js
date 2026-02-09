@@ -267,6 +267,14 @@ function openModal(id) {
 function closeModal(id) {
   const modal = document.getElementById(id);
   if (modal) modal.classList.remove('is-active');
+}
+
+// Close all open modals
+function closeAllModals() {
+  document.querySelectorAll('.modal.is-active').forEach(modal => {
+    modal.classList.remove('is-active');
+  });
+}
 
   // Clean up live server polling when closing Monaco modal
   if (id === 'modal-monaco' || id === 'monaco') {
@@ -1369,6 +1377,9 @@ function editTask(taskId) {
   const task = findTask(taskId);
   const proj = findProjectByTask(taskId);
   if (!task || !proj) return;
+
+  // Close all open modals first
+  closeAllModals();
 
   document.getElementById('taskEditId').value = taskId;
   renderTaskForm();
@@ -3473,7 +3484,6 @@ function attachEventListeners() {
   // Edit Task button in task detail modal
   document.getElementById('btnEditTaskFromDetail')?.addEventListener('click', () => {
     if (state.taskDetail.taskId) {
-      closeModal('modal-task-detail');
       handleTaskAction(state.taskDetail.taskId, 'editTask');
     }
   });
