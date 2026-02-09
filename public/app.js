@@ -3588,6 +3588,9 @@ async function init() {
   // Initialize Quill Rich Text Editor
   initQuillEditor();
 
+  // Initialize audio context (will be activated on first user interaction)
+  initAudioContext();
+
   await loadBoards();
   attachEventListeners();
   debugLog('TruthBoard initialized successfully');
@@ -3868,15 +3871,71 @@ waitForDependencies();
 const waitingTaskJitterState = new Map(); // taskId -> { notWaitingCount: number }
 const MAX_JITTER_POLLS = 5; // Number of "not waiting" polls before removing indicator
 
-// Audio alert for session toasts
+// Audio alert for session toasts - uses Web Audio API to work across tabs
+let audioContext = null;
+let alertAudioBuffer = null;
+
+// Initialize audio context and load alert sound
+function initAudioContext() {
+  if (audioContext) return; // Already initialized
+
+  try {
+    audioContext = new (window.AudioContext || window.webkitAudioContext)();
+
+    // Load the alert sound
+    fetch('alert.mp3')
+      .then(response => response.arrayBuffer())
+      .then(arrayBuffer => audioContext.decodeAudioData(arrayBuffer))
+      .then(audioBuffer => {
+        alertAudioBuffer = audioBuffer;
+        debugLog('Alert audio loaded successfully');
+      })
+      .catch(err => {
+        debugError('Failed to load alert audio:', err);
+      });
+  } catch (err) {
+    debugError('Failed to initialize audio context:', err);
+  }
+}
+
 function playAlertSound() {
-  const audio = document.getElementById('alert-audio');
-  if (audio) {
-    // Reset and play the audio
-    audio.currentTime = 0;
-    audio.play().catch(err => {
-      debugLog('Failed to play alert sound:', err);
-    });
+  try {
+    // Initialize audio context on first interaction if needed
+    if (!audioContext) {
+      initAudioContext();
+    }
+
+    // Resume audio context if it's suspended (required after user interaction)
+    if (audioContext && audioContext.state === 'suspended') {
+      audioContext.resume();
+    }
+
+    // If audio buffer is ready, play it using Web Audio API (works in background tabs)
+    if (audioContext && alertAudioBuffer) {
+      const source = audioContext.createBufferSource();
+      source.buffer = alertAudioBuffer;
+      source.connect(audioContext.destination);
+      source.start(0);
+    } else {
+      // Fallback to HTML5 audio if Web Audio API isn't ready yet
+      const audio = document.getElementById('alert-audio');
+      if (audio) {
+        audio.currentTime = 0;
+        audio.play().catch(err => {
+          debugLog('Failed to play alert sound:', err);
+        });
+      }
+    }
+  } catch (err) {
+    debugError('Failed to play alert sound:', err);
+    // Fallback to HTML5 audio
+    const audio = document.getElementById('alert-audio');
+    if (audio) {
+      audio.currentTime = 0;
+      audio.play().catch(err => {
+        debugLog('Failed to play alert sound (fallback):', err);
+      });
+    }
   }
 }
 
