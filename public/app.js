@@ -713,6 +713,16 @@ function renderColumn(status, title, color, totalColumns, index) {
   // For 5 columns, use custom is-2.5 class (20.83% width)
   const columnWidth = totalColumns === 5 ? '2.5' : Math.floor(12 / totalColumns);
 
+  // VIRTUAL SCROLLING: Only render visible tasks if there are many
+  // This reduces DOM nodes significantly for large boards
+  const VISIBLE_THRESHOLD = 50; // Show all if less than 50 tasks
+  const RENDERED_TASKS = tasks.length > VISIBLE_THRESHOLD
+    ? tasks.slice(0, VISIBLE_THRESHOLD)  // Only render first 50
+    : tasks;  // Render all if small board
+
+  const hasMore = tasks.length > VISIBLE_THRESHOLD;
+  const remainingCount = tasks.length - VISIBLE_THRESHOLD;
+
   const columnHtml = `
     <div class="column is-${columnWidth}">
       <div class="card">
@@ -724,8 +734,19 @@ function renderColumn(status, title, color, totalColumns, index) {
             </div>
           </div>
         </div>
-        <div class="card-content p-2" id="${status}" style="min-height: 200px; max-height: calc(100vh - 280px); overflow-y: auto;">
-          ${tasks.map(task => renderTaskCard(task)).join('')}
+        <div class="card-content p-2" id="${status}"
+             data-column-status="${status}"
+             data-total-tasks="${tasks.length}"
+             style="min-height: 200px; max-height: calc(100vh - 280px); overflow-y: auto;"
+             onscroll="handleColumnScroll(event)">
+          ${RENDERED_TASKS.map(task => renderTaskCard(task)).join('')}
+          ${hasMore ? `
+            <div class="virtual-scroll-load-more" style="text-align: center; padding: 1rem;">
+              <button class="button is-small is-light" onclick="loadMoreTasks('${status}')">
+                Load ${Math.min(50, remainingCount)} more tasks (${remainingCount} remaining)
+              </button>
+            </div>
+          ` : ''}
         </div>
       </div>
     </div>
@@ -734,6 +755,55 @@ function renderColumn(status, title, color, totalColumns, index) {
   debugLog(`[DEBUG] Column ${index} (${title}): class="column is-${columnWidth}", HTML length: ${columnHtml.length}`);
   return columnHtml;
 }
+
+// Load more tasks for virtual scrolling
+window.loadMoreTasks = function(status) {
+  const columnEl = document.querySelector(`[data-column-status="${status}"]`);
+  if (!columnEl) return;
+
+  const totalTasks = parseInt(columnEl.dataset.totalTasks || 0);
+  const currentlyRendered = columnEl.querySelectorAll('.task-card').length;
+
+  const tasks = getTasksByStatus(status);
+  const tasksToRender = tasks.slice(currentlyRendered, currentlyRendered + 50);
+
+  // Find the load more button
+  const loadMoreBtn = columnEl.querySelector('.virtual-scroll-load-more');
+
+  // Insert new tasks before the load more button
+  tasksToRender.forEach(task => {
+    const tempDiv = document.createElement('div');
+    tempDiv.innerHTML = renderTaskCard(task);
+    const newTaskCard = tempDiv.firstElementChild;
+    columnEl.insertBefore(newTaskCard, loadMoreBtn);
+  });
+
+  // Update or remove the load more button
+  const remainingCount = totalTasks - columnEl.querySelectorAll('.task-card').length;
+  if (remainingCount <= 0) {
+    loadMoreBtn?.remove();
+  } else if (loadMoreBtn) {
+    loadMoreBtn.querySelector('button').textContent =
+      `Load ${Math.min(50, remainingCount)} more tasks (${remainingCount} remaining)`;
+  }
+
+  // Re-initialize drag and drop for the column
+  initSortableForColumn(status);
+};
+
+// Handle scroll events for auto-loading (optional - could be implemented later)
+window.handleColumnScroll = function(event) {
+  const column = event.currentTarget;
+  const scrollTop = column.scrollTop;
+  const scrollHeight = column.scrollHeight;
+  const clientHeight = column.clientHeight;
+
+  // If scrolled near bottom, could auto-load more (disabled for now)
+  if (scrollTop + clientHeight >= scrollHeight - 50) {
+    // Auto-load could be implemented here
+    // For now, let users click the button explicitly
+  }
+};
 
 // Helper function to strip HTML tags and truncate text safely (memory-efficient)
 function stripHtmlAndTruncate(html, maxLength) {
@@ -3625,6 +3695,110 @@ function initDragDrop() {
     });
   });
 }
+
+// Initialize Sortable for a single column (used by virtual scrolling load more)
+window.initSortableForColumn = function(status) {
+  const el = document.getElementById(status);
+  if (!el || typeof Sortable === 'undefined') return;
+
+  // Remove existing sortable instance if any
+  if (el._sortable) {
+    el._sortable.destroy();
+  }
+
+  // Create new sortable instance for task cards within this column
+  el._sortable = new Sortable(el, {
+    group: 'board',        // Shared group enables cross-column dragging
+    animation: 150,         // Smooth animation during drag
+    ghostClass: 'dragging', // CSS class for the dragged element
+    delay: 0,               // No delay - start drag immediately
+    delayOnTouchOnly: true, // Add delay only on touch devices to prevent scrolling interference
+    removeOnSpill: false,   // Don't remove element when dropped outside
+    onEnd: async (evt) => {
+      const taskId = evt.item.dataset.taskId;
+      const newStatus = evt.to.id;
+      const oldStatus = evt.from.id;
+
+      // Only update if the task actually moved (different column or different position)
+      if (evt.from === evt.to && evt.oldIndex === evt.newIndex) {
+        return; // No change - nothing to do
+      }
+
+      try {
+        // Collect all task IDs from both columns to get the complete new state
+        const allTasks = [];
+
+        // Get tasks from the source column (before the move)
+        const fromCards = evt.from.querySelectorAll('.task-card');
+        fromCards.forEach(card => {
+          const id = card.dataset.taskId;
+          if (id && id !== taskId) { // Skip the moved task
+            allTasks.push({ id, status: oldStatus });
+          }
+        });
+
+        // Get tasks from the target column (after the move, including the moved task)
+        const toCards = evt.to.querySelectorAll('.task-card');
+        const columnTasks = [];
+        toCards.forEach(card => {
+          const id = card.dataset.taskId;
+          if (id) {
+            allTasks.push({ id, status: newStatus });
+            columnTasks.push(id);
+          }
+        });
+
+        // If moving to a different column, we need to send the order for both columns
+        let columnOrder = columnTasks;
+        if (evt.from !== evt.to) {
+          // Collect from column order (without the moved task)
+          const fromColumnTasks = [];
+          fromCards.forEach(card => {
+            const id = card.dataset.taskId;
+            if (id && id !== taskId) {
+              fromColumnTasks.push(id);
+            }
+          });
+
+          // Build the complete columnOrder object for both columns
+          const allColumns = state.currentBoard?.columns || [
+            { id: 'todo', name: 'To Do', color: 'antiquewhite' },
+            { id: 'inprogress', name: 'In Progress', color: 'aqua' },
+            { id: 'done', name: 'Done', color: 'darkseagreen' }
+          ];
+
+          columnOrder = {};
+          allColumns.forEach(col => {
+            if (col.id === newStatus) {
+              columnOrder[col.id] = columnTasks;
+            } else if (col.id === oldStatus) {
+              columnOrder[col.id] = fromColumnTasks;
+            } else {
+              // For other columns, get current order
+              const otherEl = document.getElementById(col.id);
+              if (otherEl) {
+                columnOrder[col.id] = Array.from(otherEl.querySelectorAll('.task-card')).map(c => c.dataset.taskId);
+              }
+            }
+          });
+        }
+
+        debugLog('[DRAG] Moving task:', taskId, 'from', oldStatus, 'to', newStatus);
+        debugLog('[DRAG] Column order:', columnOrder);
+
+        // Move task to new column/reorder
+        await API.moveTask(state.currentBoard.id, taskId, newStatus, null, columnOrder);
+        // Reload board to sync with server state
+        await selectBoard(state.currentBoard.id);
+      } catch (err) {
+        debugError('Move task error:', err);
+        showToast(err.toString(), 'danger');
+        // Revert the UI on error by reloading the board
+        await selectBoard(state.currentBoard.id);
+      }
+    }
+  });
+};
 
 // Attach all event listeners
 function attachEventListeners() {
