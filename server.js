@@ -44,7 +44,60 @@ if (!fsSync.existsSync(ATTACHMENTS_DIR)) {
 // Simple in-memory cache for boards (invalidated on write)
 let boardsCache = null;
 let boardsCacheTime = 0;
-const CACHE_TTL = 1000; // 1 second cache
+const CACHE_TTL = 5000; // 5 second cache (session status cached separately)
+
+// Session status cache - batch check all sessions at once
+let sessionStatusCache = new Map();
+let sessionStatusCacheTime = 0;
+const SESSION_STATUS_TTL = 3000; // 3 second cache for session status
+
+// Batch check all tmux sessions at once (much more efficient than individual checks)
+function getRunningSessionsBatch() {
+  const now = Date.now();
+  if (now - sessionStatusCacheTime < SESSION_STATUS_TTL && sessionStatusCache.size > 0) {
+    return sessionStatusCache;
+  }
+
+  try {
+    // Get all tmux sessions in one command
+    const output = execSync('tmux list-sessions -F "#{session_name}" 2>/dev/null', {
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    });
+
+    const runningSessions = new Set();
+    if (output) {
+      output.split('\n').forEach(sessionName => {
+        if (sessionName && sessionName.startsWith('truthB-')) {
+          // Extract task ID from session name (truthB-task-123 -> task-123)
+          const taskId = sessionName.replace('truthB-', '');
+          runningSessions.add(taskId);
+        }
+      });
+    }
+
+    // Build cache map
+    sessionStatusCache = runningSessions;
+    sessionStatusCacheTime = now;
+    return sessionStatusCache;
+  } catch (e) {
+    // No sessions running or tmux not available
+    sessionStatusCache = new Set();
+    sessionStatusCacheTime = now;
+    return sessionStatusCache;
+  }
+}
+
+function isSessionRunning(taskId) {
+  const runningSessions = getRunningSessionsBatch();
+  return runningSessions.has(taskId);
+}
+
+// Invalidate session status cache when sessions start/stop
+function invalidateSessionCache() {
+  sessionStatusCache.clear();
+  sessionStatusCacheTime = 0;
+}
 
 // Compiled regex patterns (reused instead of recompiling)
 const REGEX_PATTERNS = {
@@ -310,16 +363,6 @@ function saveBoards(boards) {
   // Read current activeBoard and preserve it
   const activeBoard = getActiveBoard();
   saveBoardsInNewFormat(boards, activeBoard);
-}
-
-function isSessionRunning(taskId) {
-  const sessionName = `truthB-${taskId}`;
-  try {
-    execSync(`tmux has-session -t "${sessionName}" 2>/dev/null`, { stdio: 'ignore' });
-    return true;
-  } catch (e) {
-    return false;
-  }
 }
 
 // ============================================
@@ -1308,6 +1351,9 @@ function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', t
       lastActivity: new Date().toISOString()
     };
 
+    // Invalidate session status cache after starting session
+    invalidateSessionCache();
+
     return { success: true, sessionName, sessionInfo };
   } catch (e) {
     throw new Error(`Failed to start session: ${e.message}`);
@@ -1334,6 +1380,9 @@ function stopSession(taskId) {
     }
     activePtyProcesses.delete(taskId);
   }
+
+  // Invalidate session status cache after stopping session
+  invalidateSessionCache();
 
   // Clear session info from task
   const boards = loadBoards();

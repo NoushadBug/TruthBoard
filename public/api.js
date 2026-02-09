@@ -8,6 +8,7 @@ const API = {
   // Simple in-memory cache for GET requests (invalidated on mutations)
   _cache: new Map(),
   _cacheTimeout: 5000, // 5 seconds cache TTL
+  _cacheSizeLimit: 100, // Max cache entries to prevent memory bloat
   _pendingRequests: new Map(), // Request deduplication
 
   // Retry configuration
@@ -26,20 +27,30 @@ const API = {
   _getCached(cacheKey) {
     if (!cacheKey) return null;
     const cached = this._cache.get(cacheKey);
-    if (cached && Date.now() - cached.timestamp < this._cacheTimeout) {
-      return cached.data;
+    if (cached) {
+      const timeout = cached.timeout || this._cacheTimeout;
+      if (Date.now() - cached.timestamp < timeout) {
+        return cached.data;
+      }
+      // Remove expired cache entry
+      this._cache.delete(cacheKey);
     }
-    // Remove expired cache entry
-    if (cached) this._cache.delete(cacheKey);
     return null;
   },
 
-  // Set cache entry
-  _setCache(cacheKey, data) {
+  // Set cache entry with size limit and custom timeout
+  _setCache(cacheKey, data, timeout = this._cacheTimeout) {
     if (!cacheKey) return;
+    // Enforce cache size limit to prevent memory bloat
+    if (this._cache.size >= this._cacheSizeLimit) {
+      // Remove oldest entry (first in Map)
+      const firstKey = this._cache.keys().next().value;
+      if (firstKey) this._cache.delete(firstKey);
+    }
     this._cache.set(cacheKey, {
       data,
-      timestamp: Date.now()
+      timestamp: Date.now(),
+      timeout
     });
   },
 
@@ -123,9 +134,19 @@ const API = {
           throw new Error(data.error || `HTTP ${response.status}`);
         }
 
-        // Cache successful GET responses
+        // Cache successful GET responses with custom timeout if provided
         if (cacheKey && method === 'GET') {
-          this._setCache(cacheKey, data);
+          const cacheTimeout = options.cacheTimeout || this._cacheTimeout;
+          // Enforce cache size limit to prevent memory bloat
+          if (this._cache.size >= this._cacheSizeLimit) {
+            const firstKey = this._cache.keys().next().value;
+            if (firstKey) this._cache.delete(firstKey);
+          }
+          this._cache.set(cacheKey, {
+            data,
+            timestamp: Date.now(),
+            timeout: cacheTimeout
+          });
         }
 
         return data;
@@ -159,8 +180,8 @@ const API = {
   },
 
   // Boards
-  getBoards() { return this.request('/api/boards'); },
-  getBoard(id) { return this.request(`/api/boards/${id}`); },
+  getBoards() { return this.request('/api/boards', { cacheTimeout: 30000 }); }, // 30 second cache for boards
+  getBoard(id) { return this.request(`/api/boards/${id}`, { cacheTimeout: 30000 }); }, // 30 second cache for board
   getActiveBoard() { return this.request('/api/boards/active'); },
   setActiveBoard(boardId) {
     this._invalidateCache();

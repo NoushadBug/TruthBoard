@@ -236,34 +236,34 @@ function openModal(id) {
 
     // Special handling for Monaco modal - ensure editor layout after modal is visible
     if (id === 'modal-monaco' && state.monaco.editor) {
-      console.log('[MODAL] Monaco modal opened, triggering layout');
+      debugLog('[MODAL] Monaco modal opened, triggering layout');
       // Multiple attempts with increasing delays to ensure layout happens
       setTimeout(() => {
         const container = document.getElementById('monaco-container');
         if (container && container.offsetWidth > 0 && container.offsetHeight > 0) {
           try {
             state.monaco.editor.layout();
-            console.log('[MODAL] Monaco layout successful (first attempt)');
+            debugLog('[MODAL] Monaco layout successful (first attempt)');
           } catch (e) {
-            console.error('[MODAL] Monaco layout failed:', e);
+            debugError('[MODAL] Monaco layout failed:', e);
             setTimeout(() => {
               try {
                 state.monaco.editor.layout();
-                console.log('[MODAL] Monaco layout successful (second attempt)');
+                debugLog('[MODAL] Monaco layout successful (second attempt)');
               } catch (e2) {
-                console.error('[MODAL] Monaco layout failed twice:', e2);
+                debugError('[MODAL] Monaco layout failed twice:', e2);
               }
             }, 200);
           }
         } else {
-          console.log('[MODAL] Container not ready, waiting...');
+          debugLog('[MODAL] Container not ready, waiting...');
           setTimeout(() => {
             if (state.monaco.editor) {
               try {
                 state.monaco.editor.layout();
-                console.log('[MODAL] Monaco layout successful (delayed attempt)');
+                debugLog('[MODAL] Monaco layout successful (delayed attempt)');
               } catch (e) {
-                console.error('[MODAL] Monaco layout failed (delayed):', e);
+                debugError('[MODAL] Monaco layout failed (delayed):', e);
               }
             }
           }, 200);
@@ -681,10 +681,6 @@ function renderBoardView() {
     </div>
   `;
 
-  // Debug: Log the HTML for columns
-  console.log('[DEBUG] Total columns:', columns.length);
-  console.log('[DEBUG] Columns HTML:', container.innerHTML);
-
   // Attach event listeners to buttons
   attachTaskButtonListeners();
 
@@ -722,7 +718,7 @@ function renderColumn(status, title, color, totalColumns, index) {
     </div>
   `;
 
-  console.log(`[DEBUG] Column ${index} (${title}): class="column is-${columnWidth}", HTML length: ${columnHtml.length}`);
+  debugLog(`[DEBUG] Column ${index} (${title}): class="column is-${columnWidth}", HTML length: ${columnHtml.length}`);
   return columnHtml;
 }
 
@@ -2557,7 +2553,7 @@ async function saveTask() {
   // Get priority
   const prioritySelect = document.getElementById('taskPriority');
   const priority = prioritySelect?.value || null;
-  console.log('[SAVE TASK] Priority value:', priority, 'from select:', prioritySelect?.value);
+  debugLog('[SAVE TASK] Priority value:', priority, 'from select:', prioritySelect?.value);
 
   // Collect test cases from form
   const testCases = collectTestCasesFromForm();
@@ -2763,12 +2759,12 @@ async function openMonaco(taskId) {
   const proj = findProjectByTask(taskId);
   const projectName = proj ? proj.name : 'Unknown Project';
 
-  console.log('[OPEN MONACO] Task projectPath:', task.projectPath);
+  debugLog('[OPEN MONACO] Task projectPath:', task.projectPath);
   state.monaco.taskId = task.id;
   state.monaco.projectPath = task.projectPath;
   state.monaco.currentPath = task.projectPath; // Track current browsing path
-  console.log('[OPEN MONACO] state.monaco.currentPath:', state.monaco.currentPath);
-  console.log('[OPEN MONACO] state.monaco.projectPath:', state.monaco.projectPath);
+  debugLog('[OPEN MONACO] state.monaco.currentPath:', state.monaco.currentPath);
+  debugLog('[OPEN MONACO] state.monaco.projectPath:', state.monaco.projectPath);
 
   // Update modal title with project name
   const monacoTitle = document.getElementById('monacoModalTitle');
@@ -2789,7 +2785,7 @@ async function openMonaco(taskId) {
     try {
       await loadMonaco();
     } catch (err) {
-      console.error('[OPEN MONACO] Failed to load Monaco:', err);
+      debugError('[OPEN MONACO] Failed to load Monaco:', err);
       if (loadingEl) loadingEl.style.display = 'none';
       showToast('Failed to load code editor', 'danger');
       return;
@@ -2808,12 +2804,12 @@ async function openMonaco(taskId) {
 async function loadMonaco() {
   // If already loaded, resolve immediately
   if (state.monaco.loaded && window.monaco) {
-    console.log('[MONACO] Already loaded, skipping');
+    debugLog('[MONACO] Already loaded, skipping');
     return Promise.resolve();
   }
   // If currently loading, wait for it to complete
   if (state.monaco.loading) {
-    console.log('[MONACO] Already loading, waiting...');
+    debugLog('[MONACO] Already loading, waiting...');
     return new Promise((resolve) => {
       const checkInterval = setInterval(() => {
         if (state.monaco.loaded && window.monaco) {
@@ -2826,7 +2822,7 @@ async function loadMonaco() {
       const timeoutId = setTimeout(() => {
         clearInterval(checkInterval);
         if (!state.monaco.loaded) {
-          console.error('[MONACO] Loading timeout - forcing resolve');
+          debugError('[MONACO] Loading timeout - forcing resolve');
           state.monaco.loading = false;
           resolve();
         }
@@ -2843,16 +2839,16 @@ async function loadMonaco() {
 
   // Start loading
   state.monaco.loading = true;
-  console.log('[MONACO] Starting load from CDN...');
+  debugLog('[MONACO] Starting load from CDN...');
 
   return new Promise((resolve, reject) => {
     const loader = document.createElement('script');
     loader.src = 'https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs/loader.js';
     loader.onload = () => {
-      console.log('[MONACO] Loader script loaded, configuring...');
+      debugLog('[MONACO] Loader script loaded, configuring...');
       window.require.config({ paths: { vs: 'https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs' } });
       window.require(['vs/editor/editor.main'], () => {
-        console.log('[MONACO] Monaco editor loaded successfully');
+        debugLog('[MONACO] Monaco editor loaded successfully');
         state.monaco.loaded = true;
         state.monaco.loading = false;
         initMonacoEditor();
@@ -2860,7 +2856,7 @@ async function loadMonaco() {
       });
     };
     loader.onerror = () => {
-      console.error('[MONACO] Failed to load Monaco from CDN');
+      debugError('[MONACO] Failed to load Monaco from CDN');
       state.monaco.loading = false;
       state.monaco.loaded = false;
       reject(new Error('Failed to load Monaco from CDN'));
@@ -2872,11 +2868,11 @@ async function loadMonaco() {
 function initMonacoEditor() {
   const container = document.getElementById('monaco-container');
   if (!container) {
-    console.log('[MONACO] Container not found');
+    debugLog('[MONACO] Container not found');
     return;
   }
 
-  console.log('[MONACO] Container dimensions:', {
+  debugLog('[MONACO] Container dimensions:', {
     offsetWidth: container.offsetWidth,
     offsetHeight: container.offsetHeight,
     display: getComputedStyle(container).display,
@@ -2885,7 +2881,7 @@ function initMonacoEditor() {
 
   // Check if container has valid dimensions
   if (container.offsetWidth === 0 || container.offsetHeight === 0) {
-    console.log('[MONACO] Container has no dimensions, waiting...');
+    debugLog('[MONACO] Container has no dimensions, waiting...');
     // Wait a bit and try again (max 10 retries)
     if (!container._initRetries) container._initRetries = 0;
     if (container._initRetries < 10) {
@@ -2893,7 +2889,7 @@ function initMonacoEditor() {
       setTimeout(() => initMonacoEditor(), 100);
       return;
     } else {
-      console.error('[MONACO] Container still has no dimensions after retries, giving up');
+      debugError('[MONACO] Container still has no dimensions after retries, giving up');
       delete container._initRetries;
       return;
     }
@@ -2902,13 +2898,13 @@ function initMonacoEditor() {
 
   // Check if editor exists and container is valid
   if (state.monaco.editor) {
-    console.log('[MONACO] Editor already exists, reusing');
+    debugLog('[MONACO] Editor already exists, reusing');
     // Verify the editor's container is still attached to DOM
     const editorDomNode = state.monaco.editor.getDomNode();
     const containerValid = editorDomNode && container.contains(editorDomNode);
 
     if (!containerValid) {
-      console.log('[MONACO] Editor DOM node not in container, recreating');
+      debugLog('[MONACO] Editor DOM node not in container, recreating');
       try {
         state.monaco.editor.dispose();
       } catch (e) {
@@ -2920,10 +2916,10 @@ function initMonacoEditor() {
       // Force layout update to handle container size changes
       try {
         state.monaco.editor.layout();
-        console.log('[MONACO] Layout updated successfully');
+        debugLog('[MONACO] Layout updated successfully');
         return; // Done, no need to create new editor
       } catch (e) {
-        console.error('[MONACO] Layout failed, recreating:', e);
+        debugError('[MONACO] Layout failed, recreating:', e);
         // If layout fails, dispose and recreate
         try {
           state.monaco.editor.dispose();
@@ -2946,7 +2942,7 @@ function initMonacoEditor() {
       setTimeout(() => initMonacoEditor(), 200);
       return;
     } else {
-      console.error('[MONACO] Monaco still not loaded after retries, giving up');
+      debugError('[MONACO] Monaco still not loaded after retries, giving up');
       delete container._monacoRetries;
       return;
     }
@@ -2954,7 +2950,7 @@ function initMonacoEditor() {
   delete container._monacoRetries;
 
   if (!state.monaco.editor) {
-    console.log('[MONACO] Creating new editor instance');
+    debugLog('[MONACO] Creating new editor instance');
     // Clear container first to ensure clean state
     container.innerHTML = '';
     state.monaco.editor = window.monaco.editor.create(container, {
@@ -2967,7 +2963,7 @@ function initMonacoEditor() {
       scrollBeyondLastLine: false,
       automaticLayout: true
     });
-    console.log('[MONACO] Editor created successfully');
+    debugLog('[MONACO] Editor created successfully');
   }
 }
 
@@ -3151,8 +3147,8 @@ function getFileIcon(filename) {
 
 // Toggle folder expansion
 window.toggleFolder = function (folderPath) {
-  console.log('[TOGGLE FOLDER] folderPath:', folderPath);
-  console.log('[TOGGLE FOLDER] Is absolute:', folderPath.startsWith('/'));
+  debugLog('[TOGGLE FOLDER] folderPath:', folderPath);
+  debugLog('[TOGGLE FOLDER] Is absolute:', folderPath.startsWith('/'));
 
   if (state.monaco.expandedFolders.has(folderPath)) {
     state.monaco.expandedFolders.delete(folderPath);
@@ -3161,7 +3157,7 @@ window.toggleFolder = function (folderPath) {
   }
   // Set as current path for creating new files/folders
   state.monaco.currentPath = folderPath;
-  console.log('[TOGGLE FOLDER] Set currentPath to:', state.monaco.currentPath);
+  debugLog('[TOGGLE FOLDER] Set currentPath to:', state.monaco.currentPath);
   renderMonacoFiles();
 };
 
@@ -3198,12 +3194,12 @@ window.createNewFile = async function () {
     ? `${currentPath}${fileName}`
     : `${currentPath}/${fileName}`;
 
-  console.log('[CREATE FILE] Path:', fullPath);
-  console.log('[CREATE FILE] Current path:', currentPath);
+  debugLog('[CREATE FILE] Path:', fullPath);
+  debugLog('[CREATE FILE] Current path:', currentPath);
 
   try {
     const createResult = await API.createFile(fullPath, '');
-    console.log('[CREATE FILE] Result:', createResult);
+    debugLog('[CREATE FILE] Result:', createResult);
     showToast('File created!', 'success');
     await loadMonacoFiles();
     // Small delay to ensure file is written
@@ -3212,12 +3208,12 @@ window.createNewFile = async function () {
     try {
       await openMonacoFile(fullPath);
     } catch (readErr) {
-      console.log('[CREATE FILE] Read failed, opening with empty content:', readErr);
+      debugLog('[CREATE FILE] Read failed, opening with empty content:', readErr);
       // File was created but read failed - open with empty content
       openMonacoFileWithContent(fullPath, '');
     }
   } catch (err) {
-    console.error('[CREATE FILE] Error:', err);
+    debugError('[CREATE FILE] Error:', err);
     showToast(err.toString(), 'danger');
   }
 };
@@ -3247,14 +3243,14 @@ window.deleteMonacoItem = async function (itemPath, isFolder = false) {
   const itemType = isFolder ? 'folder' : 'file';
   const itemName = itemPath.split('/').pop();
 
-  console.log('[DELETE] Item path:', itemPath);
+  debugLog('[DELETE] Item path:', itemPath);
 
   if (!confirm(`Are you sure you want to delete ${itemType} "${itemName}"?`)) {
     return;
   }
 
   try {
-    console.log('[DELETE] Calling API.deleteFile with:', itemPath);
+    debugLog('[DELETE] Calling API.deleteFile with:', itemPath);
     await API.deleteFile(itemPath);
     showToast(`${itemType.charAt(0).toUpperCase() + itemType.slice(1)} deleted!`, 'success');
     await loadMonacoFiles();
@@ -3311,8 +3307,8 @@ function openMonacoFileWithContent(filePath, content = '') {
 window.openMonacoFile = async function (filePath) {
   try {
     // filePath should always be absolute now
-    console.log('[OPEN FILE] Path:', filePath);
-    console.log('[OPEN FILE] Starts with /:', filePath.startsWith('/'));
+    debugLog('[OPEN FILE] Path:', filePath);
+    debugLog('[OPEN FILE] Starts with /:', filePath.startsWith('/'));
 
     const result = await API.readFile(filePath);
     state.monaco.currentFile = filePath;
@@ -3325,7 +3321,7 @@ window.openMonacoFile = async function (filePath) {
     }
     renderMonacoFiles();
   } catch (err) {
-    console.error('[OPEN FILE] Error:', err);
+    debugError('[OPEN FILE] Error:', err);
     showToast(err.toString(), 'danger');
   }
 };
@@ -3412,30 +3408,30 @@ function updateLiveServerUI() {
   const btnText = document.getElementById('btnLiveServerText');
   const statusEl = document.getElementById('liveServerStatus');
 
-  console.log('[LIVE SERVER UI] updateLiveServerUI called');
-  console.log('[LIVE SERVER UI] liveServerRunning:', state.monaco.liveServerRunning);
-  console.log('[LIVE SERVER UI] liveServerUrl:', state.monaco.liveServerUrl);
-  console.log('[LIVE SERVER UI] openServerUrl:', state.monaco.openServerUrl);
+  debugLog('[LIVE SERVER UI] updateLiveServerUI called');
+  debugLog('[LIVE SERVER UI] liveServerRunning:', state.monaco.liveServerRunning);
+  debugLog('[LIVE SERVER UI] liveServerUrl:', state.monaco.liveServerUrl);
+  debugLog('[LIVE SERVER UI] openServerUrl:', state.monaco.openServerUrl);
 
   if (!btn || !btnText) {
-    console.log('[LIVE SERVER UI] Button elements not found');
+    debugLog('[LIVE SERVER UI] Button elements not found');
     return;
   }
 
   if (state.monaco.liveServerRunning && state.monaco.liveServerUrl) {
     // Server is running - show stop button
-    console.log('[LIVE SERVER UI] Setting button to STOP state');
+    debugLog('[LIVE SERVER UI] Setting button to STOP state');
     btn.classList.remove('is-success');
     btn.classList.add('is-danger');
     btnText.textContent = 'STOP SERVER';
     if (statusEl) {
       const displayUrl = state.monaco.openServerUrl || state.monaco.liveServerUrl;
       statusEl.innerHTML = '<a href="' + displayUrl + '" target="_blank" style="color: #48c774;">Running at ' + displayUrl + '</a>';
-      console.log('[LIVE SERVER UI] Status updated with URL:', displayUrl);
+      debugLog('[LIVE SERVER UI] Status updated with URL:', displayUrl);
     }
   } else {
     // Server is not running - show start button
-    console.log('[LIVE SERVER UI] Setting button to START state');
+    debugLog('[LIVE SERVER UI] Setting button to START state');
     btn.classList.remove('is-danger');
     btn.classList.add('is-success');
     btnText.textContent = 'LIVE SERVER';
@@ -3446,14 +3442,14 @@ function updateLiveServerUI() {
 }
 
 window.toggleLiveServer = async function () {
-  console.log('[LIVE SERVER] Toggle clicked');
-  console.log('[LIVE SERVER] taskId:', state.monaco.taskId);
-  console.log('[LIVE SERVER] projectPath:', state.monaco.projectPath);
-  console.log('[LIVE SERVER] currentFile:', state.monaco.currentFile);
-  console.log('[LIVE SERVER] liveServerRunning:', state.monaco.liveServerRunning);
+  debugLog('[LIVE SERVER] Toggle clicked');
+  debugLog('[LIVE SERVER] taskId:', state.monaco.taskId);
+  debugLog('[LIVE SERVER] projectPath:', state.monaco.projectPath);
+  debugLog('[LIVE SERVER] currentFile:', state.monaco.currentFile);
+  debugLog('[LIVE SERVER] liveServerRunning:', state.monaco.liveServerRunning);
 
   if (!state.monaco.taskId || !state.monaco.projectPath) {
-    console.error('[LIVE SERVER] Missing taskId or projectPath');
+    debugError('[LIVE SERVER] Missing taskId or projectPath');
     showToast('No task selected', 'warning');
     return;
   }
@@ -3468,18 +3464,18 @@ window.toggleLiveServer = async function () {
   try {
     if (state.monaco.liveServerRunning) {
       // Stop the server
-      console.log('[LIVE SERVER] Stopping server...');
+      debugLog('[LIVE SERVER] Stopping server...');
       showToast('Stopping live server...', 'info');
       const stopResult = await API.stopLiveServer(state.monaco.taskId);
-      console.log('[LIVE SERVER] Stop result:', stopResult);
+      debugLog('[LIVE SERVER] Stop result:', stopResult);
       state.monaco.liveServerRunning = false;
       state.monaco.liveServerUrl = null;
       showToast('Live server stopped!', 'success');
     } else {
       // Start the server - pass current file if one is open
-      console.log('[LIVE SERVER] Starting server...');
+      debugLog('[LIVE SERVER] Starting server...');
       const startFile = state.monaco.currentFile || null;
-      console.log('[LIVE SERVER] Calling API.startLiveServer with:', {
+      debugLog('[LIVE SERVER] Calling API.startLiveServer with:', {
         taskId: state.monaco.taskId,
         projectPath: state.monaco.projectPath,
         startFile: startFile
@@ -4446,7 +4442,8 @@ document.addEventListener('keydown', async (e) => {
 });
 
 // Store interval reference for cleanup
-state.sessionPollInterval = setInterval(pollSessionStatuses, 1000);
+// Optimized: Increased from 1000ms to 5000ms to reduce CPU usage
+state.sessionPollInterval = setInterval(pollSessionStatuses, 5000);
 
 // Clean up intervals on visibility change (when tab is hidden)
 document.addEventListener('visibilitychange', () => {
@@ -4463,7 +4460,7 @@ document.addEventListener('visibilitychange', () => {
   } else {
     // Page is visible again, resume polling
     if (!state.sessionPollInterval) {
-      state.sessionPollInterval = setInterval(pollSessionStatuses, 1000);
+      state.sessionPollInterval = setInterval(pollSessionStatuses, 5000);
     }
     if (state.monaco.liveServerRunning && !state.monaco.liveServerInterval) {
       state.monaco.liveServerInterval = setInterval(checkLiveServerStatus, 5000);
