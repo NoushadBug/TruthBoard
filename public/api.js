@@ -201,18 +201,21 @@ const API = {
   },
 
   // Tasks
-  createTask(boardId, projectId, title, description, aiAgent, attachments = [], priority = null) {
+  createTask(boardId, projectId, title, description, aiAgent, attachments = [], priority = null, testCases = []) {
     this._invalidateCache(`/api/boards/${boardId}`);
     return this.request(`/api/boards/${boardId}/projects/${projectId}/tasks`, {
       method: 'POST',
-      body: JSON.stringify({ title, description, aiAgent, attachments, priority })
+      body: JSON.stringify({ title, description, aiAgent, attachments, priority, testCases })
     });
   },
-  updateTask(boardId, projectId, taskId, title, description, status, aiAgent, attachments = null, priority = null) {
+  updateTask(boardId, projectId, taskId, title, description, status, aiAgent, attachments = null, priority = null, testCases = null) {
     this._invalidateCache(`/api/boards/${boardId}`);
     const body = { title, description, status, aiAgent, priority };
     if (attachments !== null) {
       body.attachments = attachments;
+    }
+    if (testCases !== null) {
+      body.testCases = testCases;
     }
     return this.request(`/api/boards/${boardId}/projects/${projectId}/tasks/${taskId}`, {
       method: 'PUT',
@@ -369,6 +372,22 @@ const API = {
   deleteAttachment(filename) {
     return this.request(`/api/attachments/file/${filename}`, {
       method: 'DELETE'
+    });
+  },
+
+  // Test Cases
+  runTests(taskId, testCases) {
+    return this.request('/api/tests/run', {
+      method: 'POST',
+      body: JSON.stringify({ taskId, testCases }),
+      timeout: 120000 // 2 minute timeout for test execution
+    });
+  },
+  updateTaskTestCases(boardId, projectId, taskId, testCases) {
+    this._invalidateCache(`/api/boards/${boardId}`);
+    return this.request(`/api/boards/${boardId}/projects/${projectId}/tasks/${taskId}/testcases`, {
+      method: 'PUT',
+      body: JSON.stringify({ testCases })
     });
   }
 };

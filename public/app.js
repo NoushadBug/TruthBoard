@@ -189,7 +189,8 @@ const state = {
     enabled: false,
     selectedTaskIds: new Set()
   },
-  taskAttachments: [] // Temporary storage for attachments when editing task
+  taskAttachments: [], // Temporary storage for attachments when editing task
+  taskTestCases: [] // Temporary storage for test cases when editing task
 };
 
 // Format file size
@@ -1383,6 +1384,10 @@ function editTask(taskId) {
   // Load priority
   document.getElementById('taskPriority').value = task.priority || '';
 
+  // Load test cases
+  state.taskTestCases = task.testCases ? [...task.testCases] : [];
+  renderTestCasesForm();
+
   openModal('modal-task');
 }
 
@@ -1409,11 +1414,13 @@ function openTaskDetailModal(taskId) {
   const statusColors = {
     'todo': 'is-info',
     'inprogress': 'is-warning',
+    'test': 'is-primary',
     'done': 'is-success'
   };
   const statusLabels = {
     'todo': 'To Do',
     'inprogress': 'In Progress',
+    'test': 'Testing',
     'done': 'Done'
   };
   const statusBadge = document.getElementById('taskDetailStatus');
@@ -1473,12 +1480,156 @@ function switchTaskDetailTab(tabName) {
   // Show/hide content
   document.getElementById('task-detail-content-details').style.display = tabName === 'details' ? 'block' : 'none';
   document.getElementById('task-detail-content-logs').style.display = tabName === 'logs' ? 'block' : 'none';
+  document.getElementById('task-detail-content-testcases').style.display = tabName === 'testcases' ? 'block' : 'none';
 
   // Load xterm and logs when switching to logs tab
   if (tabName === 'logs' && state.taskDetail.taskId) {
     loadXTermAndLogs();
   }
+
+  // Load test cases when switching to test cases tab
+  if (tabName === 'testcases' && state.taskDetail.taskId) {
+    renderTestCases();
+  }
 }
+
+// Test Cases Functions
+function renderTestCases() {
+  const task = state.taskDetail.task;
+  const testCases = task.testCases || [];
+
+  const testCasesList = document.getElementById('testCasesList');
+  const btnRunTests = document.getElementById('btnRunTests');
+
+  // Show/hide Run Tests button based on column and test cases
+  const isInTestingColumn = task.status === 'test';
+  const hasTestCases = testCases.length > 0;
+
+  if (btnRunTests) {
+    btnRunTests.style.display = (isInTestingColumn && hasTestCases) ? 'inline-flex' : 'none';
+  }
+
+  if (testCases.length === 0) {
+    testCasesList.innerHTML = '<p class="help is-size-7 text-muted">No test cases defined. Edit this task to add test cases.</p>';
+    return;
+  }
+
+  let html = '<div class="testcases-container">';
+  testCases.forEach((tc, index) => {
+    const statusClass = {
+      'pending': 'is-warning',
+      'passed': 'is-success',
+      'failed': 'is-danger',
+      'skipped': 'is-info'
+    }[tc.status] || 'is-light';
+
+    html += `
+      <div class="testcase-card" data-testcase-index="${index}">
+        <div class="testcase-header">
+          <div class="testcase-title">
+            <span class="icon"><i class="bx bx-test-tube"></i></span>
+            <strong>${escapeHtml(tc.name)}</strong>
+          </div>
+          <span class="tag ${statusClass}">${tc.status || 'pending'}</span>
+        </div>
+        <div class="testcase-meta">
+          <span class="tag is-light is-small">${tc.type || 'manual'}</span>
+        </div>
+        ${tc.description ? `<p class="testcase-description">${escapeHtml(tc.description)}</p>` : ''}
+        ${tc.steps && tc.steps.length > 0 ? `
+          <div class="testcase-steps">
+            <p class="label is-small mb-1">Steps:</p>
+            <ol>
+              ${tc.steps.map((step, i) => `
+                <li>
+                  <span class="step-action">${escapeHtml(step.action)}</span>
+                  ${step.expected ? `<br><span class="step-expected">Expected: ${escapeHtml(step.expected)}</span>` : ''}
+                </li>
+              `).join('')}
+            </ol>
+          </div>
+        ` : ''}
+        ${tc.command ? `
+          <div class="testcase-command">
+            <p class="label is-small mb-1">Command:</p>
+            <code class="testcase-command-code">${escapeHtml(tc.command)}</code>
+          </div>
+        ` : ''}
+        ${tc.lastResult ? `
+          <div class="testcase-last-result">
+            <p class="label is-small mb-1">Last Result:</p>
+            <div class="testcase-result-${tc.lastResult.passed ? 'success' : 'failure'}">
+              ${tc.lastResult.passed ?
+                '<span class="icon"><i class="bx bx-check-circle"></i></span> Passed' :
+                '<span class="icon"><i class="bx bx-x-circle"></i></span> Failed'}
+              ${tc.lastResult.output ? `<pre class="testcase-output">${escapeHtml(tc.lastResult.output)}</pre>` : ''}
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  });
+  html += '</div>';
+
+  testCasesList.innerHTML = html;
+}
+
+async function runTests() {
+  const task = state.taskDetail.task;
+  const testCases = task.testCases || [];
+
+  if (testCases.length === 0) {
+    showToast('No test cases to run.', 'warning');
+    return;
+  }
+
+  const btnRunTests = document.getElementById('btnRunTests');
+  const originalText = btnRunTests.innerHTML;
+  btnRunTests.disabled = true;
+  btnRunTests.innerHTML = '<span class="icon"><i class="bx bx-loader-alt bx-spin"></i></span><span>Running...</span>';
+
+  try {
+    // Check if session is running
+    const status = await API.getSessionStatus(state.taskDetail.taskId);
+    if (!status.running) {
+      showToast('Session is not running. Start the session first.', 'warning');
+      btnRunTests.disabled = false;
+      btnRunTests.innerHTML = originalText;
+      return;
+    }
+
+    const results = await API.runTests(state.taskDetail.taskId, testCases);
+
+    // Update task with test results
+    await API.updateTaskTestCases(state.currentBoard.id, task.projectId, state.taskDetail.taskId, results);
+
+    // Update local state
+    state.taskDetail.task.testCases = results;
+
+    // Re-render test cases
+    renderTestCases();
+
+    // Show test results summary
+    const passed = results.filter(r => r.lastResult?.passed).length;
+    const failed = results.filter(r => r.lastResult && !r.lastResult.passed).length;
+    showToast(`Tests completed: ${passed} passed, ${failed} failed`, failed > 0 ? 'warning' : 'success');
+
+  } catch (err) {
+    debugError('Failed to run tests:', err);
+    showToast('Failed to run tests: ' + err.message, 'danger');
+  } finally {
+    btnRunTests.disabled = false;
+    btnRunTests.innerHTML = originalText;
+  }
+}
+
+// Initialize Run Tests button event listener
+document.addEventListener('DOMContentLoaded', () => {
+  const btnRunTests = document.getElementById('btnRunTests');
+  if (btnRunTests) {
+    btnRunTests.addEventListener('click', runTests);
+  }
+});
 
 async function loadTaskLogs() {
   if (!state.taskDetail.taskId) return;
@@ -1953,6 +2104,185 @@ async function processBase64Images(html, taskId) {
   return processedHtml;
 }
 
+// Test Case Form Functions
+let testCaseCounter = 0;
+
+window.addTestCase = function() {
+  const template = document.getElementById('testcase-template');
+  const clone = template.content.cloneNode(true);
+  const testCaseItem = clone.querySelector('.testcase-edit-item');
+  testCaseItem.dataset.index = testCaseCounter++;
+
+  const testCasesList = document.getElementById('taskTestCasesList');
+
+  // Clear the "No test cases" message if this is the first test case
+  if (state.taskTestCases.length === 0) {
+    testCasesList.innerHTML = '';
+  }
+
+  testCasesList.appendChild(testCaseItem);
+  updateTestCaseNumbers();
+
+  // Add empty test case to state
+  state.taskTestCases.push({
+    id: `tc-${Date.now()}-${testCaseCounter}`,
+    name: '',
+    type: 'manual',
+    description: '',
+    command: '',
+    steps: [],
+    status: 'pending'
+  });
+};
+
+window.removeTestCase = function(button) {
+  const testCaseItem = button.closest('.testcase-edit-item');
+  const index = parseInt(testCaseItem.dataset.index);
+
+  // Remove from state
+  const stateIndex = state.taskTestCases.findIndex(tc => tc.id.includes(`-${index + 1}`));
+  if (stateIndex > -1) {
+    state.taskTestCases.splice(stateIndex, 1);
+  }
+
+  // Remove from DOM
+  testCaseItem.remove();
+  updateTestCaseNumbers();
+
+  // Show "No test cases" message if all are removed
+  const testCasesList = document.getElementById('taskTestCasesList');
+  if (testCasesList.children.length === 0) {
+    testCasesList.innerHTML = '<p class="help is-size-7 text-muted">No test cases</p>';
+  }
+};
+
+window.addTestStep = function(button) {
+  const testCaseItem = button.closest('.testcase-edit-item');
+  const stepsContainer = testCaseItem.querySelector('.testcase-steps-container');
+
+  const stepDiv = document.createElement('div');
+  stepDiv.className = 'testcase-step-item';
+  stepDiv.innerHTML = `
+    <div class="field is-grouped">
+      <div class="control is-expanded">
+        <input type="text" class="input is-small testcase-step-action" placeholder="Action to perform">
+      </div>
+      <div class="control is-expanded">
+        <input type="text" class="input is-small testcase-step-expected" placeholder="Expected result">
+      </div>
+      <div class="control">
+        <button type="button" class="button is-small is-danger is-light" onclick="removeTestStep(this)">
+          <span class="icon"><i class="bx bx-x"></i></span>
+        </button>
+      </div>
+    </div>
+  `;
+
+  stepsContainer.appendChild(stepDiv);
+};
+
+window.removeTestStep = function(button) {
+  const stepItem = button.closest('.testcase-step-item');
+  stepItem.remove();
+};
+
+function updateTestCaseNumbers() {
+  const testCases = document.querySelectorAll('.testcase-edit-item');
+  testCases.forEach((tc, index) => {
+    tc.querySelector('.testcase-number').textContent = `#${index + 1}`;
+  });
+}
+
+function collectTestCasesFromForm() {
+  const testCases = [];
+  const testCaseItems = document.querySelectorAll('.testcase-edit-item');
+
+  testCaseItems.forEach((item, index) => {
+    const name = item.querySelector('.testcase-name')?.value || '';
+    const type = item.querySelector('.testcase-type')?.value || 'manual';
+    const description = item.querySelector('.testcase-description')?.value || '';
+    const command = item.querySelector('.testcase-command')?.value || '';
+
+    const steps = [];
+    const stepItems = item.querySelectorAll('.testcase-step-item');
+    stepItems.forEach(stepItem => {
+      const action = stepItem.querySelector('.testcase-step-action')?.value || '';
+      const expected = stepItem.querySelector('.testcase-step-expected')?.value || '';
+      if (action || expected) {
+        steps.push({ action, expected });
+      }
+    });
+
+    if (name || description || command || steps.length > 0) {
+      testCases.push({
+        id: state.taskTestCases[index]?.id || `tc-${Date.now()}-${index}`,
+        name,
+        type,
+        description,
+        command,
+        steps,
+        status: 'pending'
+      });
+    }
+  });
+
+  return testCases;
+}
+
+function renderTestCasesForm() {
+  const testCasesList = document.getElementById('taskTestCasesList');
+
+  if (state.taskTestCases.length === 0) {
+    testCasesList.innerHTML = '<p class="help is-size-7 text-muted">No test cases</p>';
+    return;
+  }
+
+  testCasesList.innerHTML = '';
+
+  state.taskTestCases.forEach((tc, index) => {
+    const template = document.getElementById('testcase-template');
+    const clone = template.content.cloneNode(true);
+    const testCaseItem = clone.querySelector('.testcase-edit-item');
+    testCaseItem.dataset.index = index;
+
+    // Populate fields
+    testCaseItem.querySelector('.testcase-name').value = tc.name || '';
+    testCaseItem.querySelector('.testcase-type').value = tc.type || 'manual';
+    testCaseItem.querySelector('.testcase-description').value = tc.description || '';
+    testCaseItem.querySelector('.testcase-command').value = tc.command || '';
+
+    // Populate steps
+    const stepsContainer = testCaseItem.querySelector('.testcase-steps-container');
+    if (tc.steps && tc.steps.length > 0) {
+      tc.steps.forEach(step => {
+        const stepDiv = document.createElement('div');
+        stepDiv.className = 'testcase-step-item';
+        stepDiv.innerHTML = `
+          <div class="field is-grouped">
+            <div class="control is-expanded">
+              <input type="text" class="input is-small testcase-step-action" placeholder="Action to perform" value="${escapeHtml(step.action || '')}">
+            </div>
+            <div class="control is-expanded">
+              <input type="text" class="input is-small testcase-step-expected" placeholder="Expected result" value="${escapeHtml(step.expected || '')}">
+            </div>
+            <div class="control">
+              <button type="button" class="button is-small is-danger is-light" onclick="removeTestStep(this)">
+                <span class="icon"><i class="bx bx-x"></i></span>
+              </button>
+            </div>
+          </div>
+        `;
+        stepsContainer.appendChild(stepDiv);
+      });
+    }
+
+    testCasesList.appendChild(testCaseItem);
+  });
+
+  updateTestCaseNumbers();
+  testCaseCounter = state.taskTestCases.length;
+}
+
 async function saveTask() {
   const editId = document.getElementById('taskEditId')?.value || '';
   const projectName = document.getElementById('taskProjectSelect')?.value || '';
@@ -1987,6 +2317,9 @@ async function saveTask() {
   const priority = prioritySelect?.value || null;
   console.log('[SAVE TASK] Priority value:', priority, 'from select:', prioritySelect?.value);
 
+  // Collect test cases from form
+  const testCases = collectTestCasesFromForm();
+
   // Find project by name (case-insensitive)
   const project = state.currentBoard?.projects.find(p =>
     p.name.toLowerCase() === projectName.toLowerCase()
@@ -2006,10 +2339,10 @@ async function saveTask() {
   try {
     if (editId) {
       const proj = findProjectByTask(editId);
-      await API.updateTask(state.currentBoard.id, proj.id, editId, title, description, null, aiAgent, state.taskAttachments, priority);
+      await API.updateTask(state.currentBoard.id, proj.id, editId, title, description, null, aiAgent, state.taskAttachments, priority, testCases);
       showToast('Task updated!', 'success');
     } else {
-      await API.createTask(state.currentBoard.id, projectId, title, description, aiAgent, state.taskAttachments, priority);
+      await API.createTask(state.currentBoard.id, projectId, title, description, aiAgent, state.taskAttachments, priority, testCases);
       showToast('Task created!', 'success');
     }
     closeModal('modal-task');
@@ -2038,6 +2371,14 @@ function clearTaskForm() {
   // Clear task attachments
   state.taskAttachments = [];
   renderTaskAttachments();
+
+  // Clear test cases
+  state.taskTestCases = [];
+  const testCasesList = document.getElementById('taskTestCasesList');
+  if (testCasesList) {
+    testCasesList.innerHTML = '<p class="help is-size-7 text-muted">No test cases</p>';
+  }
+  testCaseCounter = 0;
 
   // Clear priority
   document.getElementById('taskPriority').value = '';

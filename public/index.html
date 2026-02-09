@@ -400,6 +400,22 @@
             <p class="help is-size-7 text-muted">No attachments</p>
           </div>
         </div>
+
+        <!-- Test Cases Section -->
+        <div class="field">
+          <label class="label">TEST CASES</label>
+          <p class="help is-size-7 mb-2">Define test cases for this task. These can be run automatically when the task is in the Testing column.</p>
+          <div class="buttons">
+            <button type="button" class="button is-small" onclick="addTestCase()">
+              <span class="icon"><i class="bx bx-plus"></i></span>
+              <span>Add Test Case</span>
+            </button>
+          </div>
+          <div id="taskTestCasesList" style="margin-top: 0.5rem;">
+            <!-- Test cases will be rendered here -->
+            <p class="help is-size-7 text-muted">No test cases</p>
+          </div>
+        </div>
       </section>
       <footer class="modal-card-foot">
         <div class="button-group-right" style="margin-left: 0;">
@@ -409,6 +425,54 @@
       </footer>
     </div>
   </div>
+
+  <!-- Test Case Template (hidden, used for cloning) -->
+  <template id="testcase-template">
+    <div class="testcase-edit-item">
+      <div class="testcase-edit-header">
+        <span class="testcase-number"></span>
+        <button type="button" class="button is-small is-danger is-light testcase-remove" onclick="removeTestCase(this)">
+          <span class="icon"><i class="bx bx-x"></i></span>
+        </button>
+      </div>
+      <div class="testcase-edit-fields">
+        <div class="field">
+          <label class="label is-small">Test Name</label>
+          <input type="text" class="input is-small testcase-name" placeholder="e.g., User login validation">
+        </div>
+        <div class="field">
+          <label class="label is-small">Test Type</label>
+          <div class="select is-small is-fullwidth">
+            <select class="testcase-type">
+              <option value="manual">Manual</option>
+              <option value="automated">Automated</option>
+              <option value="api">API Test</option>
+              <option value="ui">UI Test</option>
+              <option value="unit">Unit Test</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label is-small">Description</label>
+          <textarea class="textarea is-small testcase-description" rows="2" placeholder="What does this test verify?"></textarea>
+        </div>
+        <div class="field">
+          <label class="label is-small">Test Command (for automated tests)</label>
+          <input type="text" class="input is-small testcase-command" placeholder="e.g., npm test -- tests/login.test.js">
+        </div>
+        <div class="field">
+          <label class="label is-small">Test Steps</label>
+          <div class="testcase-steps-container">
+            <!-- Steps will be added here -->
+          </div>
+          <button type="button" class="button is-small is-light testcase-add-step" onclick="addTestStep(this)">
+            <span class="icon"><i class="bx bx-plus"></i></span>
+            <span>Add Step</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </template>
 
   <!-- Task Detail Modal -->
   <div id="modal-task-detail" class="modal">
@@ -422,6 +486,7 @@
         <div class="task-detail-tabs">
           <button class="task-detail-tab active" data-tab="details">Details</button>
           <button class="task-detail-tab" data-tab="logs">Terminal Logs</button>
+          <button class="task-detail-tab" data-tab="testcases">Test Cases</button>
         </div>
         <div id="task-detail-content-details">
           <!-- Task Title Section -->
@@ -494,6 +559,28 @@
             </div>
             <p class="help is-size-7">Type directly into the terminal. Use Ctrl+Shift+V to paste from clipboard, or
               click the Paste button.</p>
+          </div>
+        </div>
+        <div id="task-detail-content-testcases" style="display: none;">
+          <div class="testcases-header">
+            <div class="level">
+              <div class="level-left">
+                <h3 class="title is-6">Test Cases</h3>
+              </div>
+              <div class="level-right">
+                <button id="btnRunTests" class="button is-small is-success" style="display: none;">
+                  <span class="icon"><i class="bx bx-play"></i></span>
+                  <span>Run Tests</span>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div id="testCasesList" class="testcases-list">
+            <!-- Test cases will be rendered here -->
+            <p class="help is-size-7 text-muted">No test cases defined. Edit this task to add test cases.</p>
+          </div>
+          <div id="testResults" class="test-results" style="display: none; margin-top: 1.5rem;">
+            <!-- Test results will be displayed here -->
           </div>
         </div>
       </section>

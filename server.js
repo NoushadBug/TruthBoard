@@ -215,6 +215,11 @@ function loadBoards() {
           if (!task.aiAgent) {
             task.aiAgent = { ...DEFAULT_AI_CONFIG };
           }
+
+          // Migrate: add testCases if missing
+          if (!task.testCases) {
+            task.testCases = [];
+          }
         });
       });
 
@@ -615,6 +620,7 @@ app.post('/api/boards/:boardId/projects/:projectId/tasks', (req, res) => {
     aiAgent: req.body.aiAgent || { autoStart: true, executor: 'CLAUDE_CODE', shellOnly: false },
     attachments: attachments || [], // File and folder attachments
     priority: req.body.priority || null,
+    testCases: req.body.testCases || [], // Test cases
     sessionInfo: {
       sessionName: `truthB-task-${Date.now()}`,
       sessionStartedAt: null,
@@ -658,6 +664,7 @@ app.put('/api/boards/:boardId/projects/:projectId/tasks/:taskId', (req, res) => 
   if (req.body.aiAgent !== undefined) task.aiAgent = req.body.aiAgent;
   if (attachments !== undefined) task.attachments = attachments;
   if (req.body.priority !== undefined) task.priority = req.body.priority;
+  if (req.body.testCases !== undefined) task.testCases = req.body.testCases;
 
   saveBoards(boards);
   res.json(task);
@@ -711,6 +718,159 @@ app.delete('/api/boards/:boardId/projects/:projectId/tasks/:taskId', (req, res) 
 
   res.json({ success: true });
 });
+
+// Update task test cases
+app.put('/api/boards/:boardId/projects/:projectId/tasks/:taskId/testcases', (req, res) => {
+  const { boardId, projectId, taskId } = req.params;
+  const { testCases } = req.body;
+
+  const boards = loadBoards();
+  const board = boards.find(b => b.id === boardId);
+
+  if (!board) {
+    return res.status(404).json({ error: 'Board not found' });
+  }
+
+  const project = board.projects.find(p => p.id === projectId);
+  if (!project) {
+    return res.status(404).json({ error: 'Project not found' });
+  }
+
+  const task = project.tasks.find(t => t.id === taskId);
+  if (!task) {
+    return res.status(404).json({ error: 'Task not found' });
+  }
+
+  task.testCases = testCases || [];
+  saveBoards(boards);
+
+  res.json({ success: true, testCases: task.testCases });
+});
+
+// Run tests for a task
+app.post('/api/tests/run', async (req, res) => {
+  const { taskId, testCases } = req.body;
+
+  if (!taskId) {
+    return res.status(400).json({ error: 'Task ID is required' });
+  }
+
+  if (!testCases || !Array.isArray(testCases) || testCases.length === 0) {
+    return res.status(400).json({ error: 'Test cases are required' });
+  }
+
+  const boards = loadBoards();
+  let task = null;
+  let project = null;
+
+  // Find task across all boards
+  for (const board of boards) {
+    for (const proj of board.projects || []) {
+      const foundTask = proj.tasks.find(t => t.id === taskId);
+      if (foundTask) {
+        task = foundTask;
+        project = proj;
+        break;
+      }
+    }
+    if (task) break;
+  }
+
+  if (!task) {
+    return res.status(404).json({ error: 'Task not found' });
+  }
+
+  // Check if tmux session is running
+  const sessionName = `truthB-${taskId}`;
+  const isRunning = await isSessionRunning(sessionName);
+
+  if (!isRunning) {
+    return res.status(400).json({ error: 'Session is not running. Start the session first.' });
+  }
+
+  // Execute tests
+  const results = [];
+
+  for (const testCase of testCases) {
+    const result = { ...testCase };
+    result.lastResult = null;
+    result.status = 'pending';
+
+    // Only run automated tests with commands
+    if (testCase.command && testCase.type === 'automated') {
+      try {
+        const projectPath = project.path || task.projectPath || '.';
+        // Escape the project path for shell
+        const escapedPath = projectPath.replace(/'/g, "'\\''");
+        const escapedCommand = testCase.command.replace(/'/g, "'\\''");
+        const fullCommand = `cd '${escapedPath}' && ${escapedCommand}`;
+
+        // Execute command in tmux session
+        const output = await executeInTmux(sessionName, fullCommand);
+
+        // Check if test passed (look for common success indicators)
+        const passed = output.includes('passing') ||
+                      output.includes('PASS') ||
+                      !output.includes('fail') &&
+                      !output.includes('FAIL') &&
+                      !output.includes('Error') &&
+                      !output.includes('error');
+
+        result.lastResult = {
+          passed,
+          output: output.substring(0, 1000), // Limit output size
+          timestamp: new Date().toISOString()
+        };
+        result.status = passed ? 'passed' : 'failed';
+      } catch (error) {
+        result.lastResult = {
+          passed: false,
+          output: error.message,
+          timestamp: new Date().toISOString()
+        };
+        result.status = 'failed';
+      }
+    } else if (testCase.type === 'manual') {
+      // Manual tests need to be executed manually
+      result.status = 'pending';
+      result.lastResult = {
+        output: 'This is a manual test case. Please execute the steps manually.',
+        timestamp: new Date().toISOString()
+      };
+    }
+
+    results.push(result);
+  }
+
+  // Update task with test results
+  task.testCases = results;
+  saveBoards(boards);
+
+  res.json({ results });
+});
+
+// Helper function to execute commands in tmux session
+async function executeInTmux(sessionName, command) {
+  return new Promise((resolve, reject) => {
+    exec(`tmux send-keys -t ${sessionName} '${command.replace(/'/g, "'\\''")}' C-m`, (error, stdout, stderr) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+
+      // Wait a bit for command to execute and capture output
+      setTimeout(() => {
+        exec(`tmux capture-pane -t ${sessionName} -p -S -1000`, (err, output) => {
+          if (err) {
+            reject(err);
+            return;
+          }
+          resolve(output);
+        });
+      }, 2000); // Wait 2 seconds for command execution
+    });
+  });
+}
 
 // Move task to different status and/or position
 app.post('/api/boards/:boardId/tasks/:taskId/move', (req, res) => {

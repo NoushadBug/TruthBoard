@@ -1820,3 +1820,245 @@ kbd {
 [data-theme="dark"] #modal-task #quill-editor-container {
   background: unset !important;
 }
+
+/* ============================================
+   TEST CASES STYLING
+   ============================================ */
+
+/* Test Cases Container */
+.testcases-container {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.testcases-header {
+  margin-bottom: 1rem;
+}
+
+.testcases-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* Test Case Card (View Mode) */
+.testcase-card {
+  background: #f5f5f5;
+  border: 2px solid var(--border-black);
+  border-radius: 8px;
+  padding: 1rem;
+  box-shadow: 3px 3px 0 var(--border-black);
+  transition: all 0.2s ease;
+}
+
+.testcase-card:hover {
+  box-shadow: 4px 4px 0 var(--border-black);
+  transform: translate(-1px, -1px);
+}
+
+[data-theme="dark"] .testcase-card {
+  background: #3a3a3a;
+  border-color: #000000;
+  box-shadow: 3px 3px 0 #000000;
+}
+
+[data-theme="dark"] .testcase-card:hover {
+  box-shadow: 4px 4px 0 #000000;
+}
+
+.testcase-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
+.testcase-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+
+.testcase-meta {
+  margin-bottom: 0.5rem;
+}
+
+.testcase-description {
+  color: #666;
+  margin-bottom: 0.75rem;
+  font-size: 0.9rem;
+}
+
+[data-theme="dark"] .testcase-description {
+  color: #aaa;
+}
+
+.testcase-steps {
+  margin-bottom: 0.75rem;
+  padding: 0.75rem;
+  background: rgba(0, 0, 0, 0.03);
+  border-radius: 4px;
+}
+
+[data-theme="dark"] .testcase-steps {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.testcase-steps ol {
+  margin-left: 1.25rem;
+  margin-top: 0.5rem;
+}
+
+.testcase-steps li {
+  margin-bottom: 0.5rem;
+}
+
+.step-action {
+  font-weight: 500;
+}
+
+.step-expected {
+  color: #666;
+  font-size: 0.85rem;
+}
+
+[data-theme="dark"] .step-expected {
+  color: #aaa;
+}
+
+.testcase-command {
+  margin-bottom: 0.5rem;
+}
+
+.testcase-command-code {
+  display: block;
+  padding: 0.5rem;
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-family: 'Courier New', monospace;
+  font-size: 0.85rem;
+  overflow-x: auto;
+}
+
+[data-theme="dark"] .testcase-command-code {
+  background: #2a2a2a;
+  border-color: #444;
+  color: #e0e0e0;
+}
+
+.testcase-last-result {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+[data-theme="dark"] .testcase-last-result {
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+.testcase-result-success {
+  color: #48c774;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.testcase-result-failure {
+  color: #f14668;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.testcase-output {
+  margin-top: 0.5rem;
+  padding: 0.5rem;
+  background: rgba(0, 0, 0, 0.03);
+  border-radius: 4px;
+  font-size: 0.8rem;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+[data-theme="dark"] .testcase-output {
+  background: rgba(0, 0, 0, 0.2);
+}
+
+/* Test Results Summary */
+.test-results {
+  padding: 1rem;
+  background: #f0f0f0;
+  border: 2px solid var(--border-black);
+  border-radius: 8px;
+}
+
+[data-theme="dark"] .test-results {
+  background: #3a3a3a;
+}
+
+/* Test Case Edit Form */
+.testcase-edit-item {
+  background: #fafafa;
+  border: 2px solid var(--border-black);
+  border-radius: 8px;
+  padding: 1rem;
+  margin-bottom: 1rem;
+  box-shadow: 2px 2px 0 var(--border-black);
+}
+
+[data-theme="dark"] .testcase-edit-item {
+  background: #3a3a3a;
+  border-color: #000000;
+  box-shadow: 2px 2px 0 #000000;
+}
+
+.testcase-edit-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+[data-theme="dark"] .testcase-edit-header {
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+
+.testcase-number {
+  font-weight: 600;
+  color: var(--neo-purple);
+  font-size: 0.9rem;
+}
+
+.testcase-edit-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.testcase-steps-container {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.testcase-step-item {
+  padding: 0.5rem;
+  background: rgba(0, 0, 0, 0.02);
+  border-radius: 4px;
+}
+
+[data-theme="dark"] .testcase-step-item {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+/* Test Case Buttons */
+.testcase-add-step {
+  width: 100%;
+  justify-content: center;
+}
