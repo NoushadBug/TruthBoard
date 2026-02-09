@@ -56,6 +56,47 @@ const memoryTracker = {
   }
 };
 
+// Utility functions for performance optimization
+const utils = {
+  // Debounce function to limit how often a function is called
+  debounce: function (func, wait) {
+    let timeout;
+    return function executedFunction(...args) {
+      const later = () => {
+        clearTimeout(timeout);
+        func(...args);
+      };
+      clearTimeout(timeout);
+      timeout = setTimeout(later, wait);
+    };
+  },
+
+  // Throttle function to limit execution rate
+  throttle: function (func, limit) {
+    let inThrottle;
+    return function(...args) {
+      if (!inThrottle) {
+        func.apply(this, args);
+        inThrottle = true;
+        setTimeout(() => inThrottle = false, limit);
+      }
+    };
+  },
+
+  // Request animation frame throttle for smooth animations
+  rafThrottle: function (func) {
+    let rafId = null;
+    return function(...args) {
+      if (rafId === null) {
+        rafId = requestAnimationFrame(() => {
+          func.apply(this, args);
+          rafId = null;
+        });
+      }
+    };
+  }
+};
+
 // DOM element cache for frequently accessed elements (performance optimization)
 const domCache = {
   _cache: {},
@@ -271,21 +312,101 @@ function formatFileSize(bytes) {
   return (bytes / (1024 * 1024 * 1024)).toFixed(1) + ' GB';
 }
 
-// Toast notification
-function showToast(message, type = 'info') {
+// Centralized error handler with user-friendly messages
+function handleError(error, context = '') {
+  console.error(`[ERROR${context ? ' - ' + context : ''}]`, error);
+
+  let message = 'An unexpected error occurred';
+  let type = 'danger';
+
+  if (error.message) {
+    const msg = error.message.toLowerCase();
+
+    if (msg.includes('network') || msg.includes('fetch')) {
+      message = 'Network error - please check your connection';
+    } else if (msg.includes('timeout')) {
+      message = 'Request timed out - please try again';
+    } else if (msg.includes('404') || msg.includes('not found')) {
+      message = 'Resource not found - it may have been deleted or moved';
+      type = 'warning';
+    } else if (msg.includes('403') || msg.includes('401') || msg.includes('permission') || msg.includes('unauthorized')) {
+      message = 'Permission denied - you may not have access to this resource';
+    } else if (msg.includes('500') || msg.includes('server error')) {
+      message = 'Server error - our team has been notified';
+    } else if (msg.includes('validation') || msg.includes('invalid')) {
+      message = 'Please check your input and try again';
+      type = 'warning';
+    } else {
+      message = error.message;
+    }
+  }
+
+  // Add context if available and useful
+  if (context && !message.includes(context.toLowerCase())) {
+    message = `${context}: ${message}`;
+  }
+
+  showToast(message, type);
+
+  return { message, type };
+}
+
+// Toast notification with enhanced error handling and user feedback
+function showToast(message, type = 'info', options = {}) {
   const container = document.getElementById('toast-container');
   if (!container) return;
 
+  const { duration = 4000, action = null, persistent = false } = options;
+
   const toast = document.createElement('div');
   toast.className = `toast-item is-${type} notification`;
-  toast.innerHTML = `<span class="toast-message">${message}</span>`;
+
+  // Enhanced message formatting for errors
+  let displayMessage = message;
+  if (type === 'danger' || type === 'error') {
+    // Extract meaningful error message from common error patterns
+    if (message.includes('fetch')) {
+      displayMessage = 'Network error - please check your connection';
+    } else if (message.includes('timeout')) {
+      displayMessage = 'Request timed out - please try again';
+    } else if (message.includes('404')) {
+      displayMessage = 'Resource not found - it may have been deleted';
+    } else if (message.includes('403') || message.includes('401')) {
+      displayMessage = 'Permission denied - you may need to re-login';
+    } else if (message.includes('500')) {
+      displayMessage = 'Server error - please try again later';
+    }
+  }
+
+  let html = `<span class="toast-message">${displayMessage}</span>`;
+
+  // Add action button if provided
+  if (action) {
+    html += `<button class="button is-small is-${type === 'info' ? 'light' : type} ml-2" onclick="event.stopPropagation(); window.toastAction && window.toastAction()">${action.label}</button>`;
+  }
+
+  toast.innerHTML = html;
+
+  // Store action callback globally for the button
+  if (action && action.callback) {
+    window.toastAction = action.callback;
+  }
 
   container.appendChild(toast);
-  setTimeout(() => {
-    toast.style.opacity = '0';
-    toast.style.transform = 'translateX(100%)';
-    setTimeout(() => toast.remove(), 300);
-  }, 3000);
+
+  // Auto-dismiss after duration (unless persistent)
+  if (!persistent) {
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateX(100%)';
+      setTimeout(() => {
+        toast.remove();
+        if (window.toastAction) delete window.toastAction;
+      }, 300);
+    }, duration);
+  }
+
+  return toast; // Return toast element for manual dismissal if needed
 }
 
 // Modal helpers
@@ -984,6 +1105,18 @@ function getTasksByStatus(status) {
       tasks.push({ ...task, projectName: proj.name, projectPath: proj.path, projectId: proj.id });
     });
   });
+
+  // Sort tasks by order field (if available) then by created_at
+  tasks.sort((a, b) => {
+    const aOrder = a.order ?? 0;
+    const bOrder = b.order ?? 0;
+    if (aOrder !== bOrder) {
+      return aOrder - bOrder;
+    }
+    // If order is the same, sort by created_at
+    return new Date(a.createdAt || 0) - new Date(b.createdAt || 0);
+  });
+
   return tasks;
 }
 
@@ -991,7 +1124,7 @@ function findTask(taskId) {
   let found = null;
   state.currentBoard?.projects?.forEach(proj => {
     const t = proj.tasks.find(x => x.id === taskId);
-    if (t) found = t;
+    if (t) found = { ...t, projectPath: proj.path, projectName: proj.name, projectId: proj.id };
   });
   return found;
 }
@@ -1113,19 +1246,35 @@ window.handleTaskAction = async function (taskId, action) {
       }
       case 'delete':
         if (!confirm('Delete this task?')) return;
+        console.log('[DELETE] Deleting task:', taskId);
         const proj = findProjectByTask(taskId);
-        await API.deleteTask(state.currentBoard.id, proj.id, taskId);
+        console.log('[DELETE] Project:', proj);
+        const result = await API.deleteTask(state.currentBoard.id, proj.id, taskId);
+        console.log('[DELETE] API result:', result);
         showToast('Task deleted!', 'success');
         break;
     }
+    console.log('[DELETE] About to call selectBoard to refresh...');
+    // Force bypass cache when reloading after delete
+    const freshBoards = await API.request('/api/boards', { bypassCache: true });
+    console.log('[DELETE] Fresh boards loaded:', freshBoards.length);
     await selectBoard(state.currentBoard.id);
+    console.log('[DELETE] selectBoard completed');
   } catch (err) {
+    console.error('[DELETE] Error:', err);
     showToast(err.toString(), 'danger');
   }
 };
 
 // Handle task card click - opens task detail modal or terminal logs if session is running
 window.handleTaskCardClick = function (event, taskId) {
+  // Don't process click if we were just dragging (Sortable.js adds this class)
+  const card = event.target.closest('.task-card');
+  if (card && card.classList.contains('is-dragging')) {
+    card.classList.remove('is-dragging');
+    return;
+  }
+
   event.stopPropagation();
   const task = findTask(taskId);
   if (task?.sessionRunning) {
@@ -3689,12 +3838,17 @@ function initDragDrop() {
 
   columns.forEach(col => {
     const el = document.getElementById(col.id);
-    if (!el) return;
+    if (!el) {
+      console.log('[DRAGDROP] Column element not found:', col.id);
+      return;
+    }
 
     // Remove existing sortable instance if any
     if (el._sortable) {
       el._sortable.destroy();
     }
+
+    console.log('[DRAGDROP] Initializing sortable for column:', col.id);
 
     // Create new sortable instance for task cards within this column
     // This enables both:
@@ -3707,7 +3861,14 @@ function initDragDrop() {
       delay: 0,               // No delay - start drag immediately
       delayOnTouchOnly: true, // Add delay only on touch devices to prevent scrolling interference
       removeOnSpill: false,   // Don't remove element when dropped outside
+      onStart: (evt) => {
+        console.log('[DRAG] Drag started for task:', evt.item.dataset.taskId);
+        // Add dragging class to prevent click from firing
+        evt.item.classList.add('is-dragging');
+      },
       onEnd: async (evt) => {
+        // Remove dragging class
+        evt.item.classList.remove('is-dragging');
         const taskId = evt.item.dataset.taskId;
         const newStatus = evt.to.id;
         const oldStatus = evt.from.id;

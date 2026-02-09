@@ -85,6 +85,9 @@ async function initDatabase() {
     createSchema();
   }
 
+  // Run migrations for existing databases too
+  runMigrations();
+
   dbInitialized = true;
 
   // Set up periodic backup (every 5 minutes)
@@ -332,6 +335,7 @@ function createSchema() {
       priority TEXT,
       test_cases TEXT,
       subtasks TEXT,
+      "order" INTEGER DEFAULT 0,
       created_at TEXT NOT NULL,
       FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE,
       FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
@@ -342,6 +346,9 @@ function createSchema() {
   db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_board_id ON tasks(board_id)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_project_id ON tasks(project_id)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_order ON tasks("order")');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_status_order ON tasks(status, "order")');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_project_status ON tasks(project_id, status)');
 
   // Session info table
   db.exec(`
@@ -363,6 +370,67 @@ function createSchema() {
       value TEXT
     )
   `);
+
+  // Migration: Add order column to tasks table if not exists
+  try {
+    // Check if order column exists
+    const columns = runQuery("PRAGMA table_info(tasks)");
+    const hasOrderColumn = columns.some(col => col.name === 'order');
+    if (!hasOrderColumn) {
+      console.log('[DATABASE] Adding order column to tasks table...');
+      db.exec('ALTER TABLE tasks ADD COLUMN "order" INTEGER DEFAULT 0');
+      console.log('[DATABASE] Migration complete: order column added');
+    }
+  } catch (e) {
+    console.error('[DATABASE] Migration failed:', e);
+  }
+}
+
+// Run migrations on existing database
+function runMigrations() {
+  console.log('[DATABASE] Running migrations...');
+
+  // Migration: Add order column to tasks table if not exists
+  try {
+    const columns = runQuery("PRAGMA table_info(tasks)");
+    const hasOrderColumn = columns.some(col => col.name === 'order');
+    if (!hasOrderColumn) {
+      console.log('[DATABASE] Adding order column to tasks table...');
+      db.exec('ALTER TABLE tasks ADD COLUMN "order" INTEGER DEFAULT 0');
+      console.log('[DATABASE] Migration complete: order column added');
+    } else {
+      console.log('[DATABASE] Order column already exists, skipping migration');
+    }
+
+    // Create performance indexes if they don't exist
+    try {
+      const indexes = runQuery("PRAGMA index_list(tasks)");
+      const indexNames = new Set(indexes.map(i => i.name));
+
+      const requiredIndexes = [
+        'idx_tasks_order',
+        'idx_tasks_status_order',
+        'idx_tasks_project_status'
+      ];
+
+      for (const indexName of requiredIndexes) {
+        if (!indexNames.has(indexName)) {
+          console.log('[DATABASE] Creating index:', indexName);
+          if (indexName === 'idx_tasks_order') {
+            db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_order ON tasks("order")');
+          } else if (indexName === 'idx_tasks_status_order') {
+            db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_status_order ON tasks(status, "order")');
+          } else if (indexName === 'idx_tasks_project_status') {
+            db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_project_status ON tasks(project_id, status)');
+          }
+        }
+      }
+    } catch (e) {
+      console.error('[DATABASE] Index creation failed:', e);
+    }
+  } catch (e) {
+    console.error('[DATABASE] Migration failed:', e);
+  }
 }
 
 // Save database to file with queued writes and error recovery
@@ -678,12 +746,12 @@ function deleteProject(id) {
 // ============================================
 
 function getProjectTasks(projectId) {
-  const results = runQuery('SELECT * FROM tasks WHERE project_id = ? ORDER BY created_at', [projectId]);
+  const results = runQuery('SELECT * FROM tasks WHERE project_id = ? ORDER BY "order" ASC, created_at ASC', [projectId]);
   return results.map(task => parseTaskRow(task));
 }
 
 function getBoardTasks(boardId) {
-  const results = runQuery('SELECT * FROM tasks WHERE board_id = ? ORDER BY created_at', [boardId]);
+  const results = runQuery('SELECT * FROM tasks WHERE board_id = ? ORDER BY "order" ASC, created_at ASC', [boardId]);
   return results.map(task => parseTaskRow(task));
 }
 
@@ -711,8 +779,8 @@ function createTask(task) {
   const data = stringifyTaskData(task);
 
   runExec(`
-    INSERT INTO tasks (id, board_id, project_id, title, description, status, session_running, ai_agent, attachments, priority, test_cases, subtasks, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO tasks (id, board_id, project_id, title, description, status, session_running, ai_agent, attachments, priority, test_cases, subtasks, "order", created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `, [
     task.id,
     task.boardId,
@@ -726,6 +794,7 @@ function createTask(task) {
     task.priority || '',
     data.test_cases,
     data.subtasks,
+    task.order || 0,
     task.createdAt
   ]);
 
@@ -788,6 +857,10 @@ function updateTask(id, updates) {
     setParts.push('subtasks = ?');
     params.push(JSON.stringify(updates.subtasks));
   }
+  if (updates.order !== undefined) {
+    setParts.push('"order" = ?');
+    params.push(updates.order);
+  }
 
   if (setParts.length > 0) {
     params.push(id);
@@ -801,6 +874,27 @@ function updateTask(id, updates) {
 function deleteTask(id) {
   runExec('DELETE FROM tasks WHERE id = ?', [id]);
   saveDatabase();
+}
+
+// Update task order - takes an array of {id, order} objects
+function updateTasksOrder(taskOrders) {
+  console.log('[DATABASE] Updating task order for', taskOrders.length, 'tasks');
+
+  // Use a transaction for atomicity
+  db.exec('BEGIN TRANSACTION');
+
+  try {
+    for (const item of taskOrders) {
+      runExec('UPDATE tasks SET "order" = ? WHERE id = ?', [item.order, item.id]);
+    }
+    db.exec('COMMIT');
+    saveDatabase();
+    console.log('[DATABASE] Task order updated successfully');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    console.error('[DATABASE] Failed to update task order:', e);
+    throw e;
+  }
 }
 
 function getTaskById(id) {
@@ -960,15 +1054,21 @@ function saveBoardsFromJSON(boards) {
 // Migration
 // ============================================
 
-function migrateFromJSON() {
+async function migrateFromJSON() {
   if (!fsSync.existsSync(JSON_BACKUP)) {
     console.log('[MIGRATION] No JSON backup found, skipping migration');
     return false;
   }
 
-  // Check if migration already done
-  if (fsSync.existsSync(DB_FILE)) {
-    console.log('[MIGRATION] Database already exists, skipping migration');
+  // Ensure database is initialized first
+  if (!dbInitialized) {
+    await initDatabase();
+  }
+
+  // Check if migration already done - check if database has any boards
+  const existingBoards = runQuery('SELECT COUNT(*) as count FROM boards');
+  if (existingBoards.length > 0 && existingBoards[0].count > 0) {
+    console.log('[MIGRATION] Database already has data, skipping migration');
     return false;
   }
 
@@ -985,6 +1085,12 @@ function migrateFromJSON() {
     } else {
       boards = data.boards || [];
       activeBoard = data.activeBoard || null;
+    }
+
+    // Check if there's actually data to migrate
+    if (!boards || boards.length === 0) {
+      console.log('[MIGRATION] No boards found in JSON, skipping migration');
+      return false;
     }
 
     // Migrate boards
@@ -1029,6 +1135,7 @@ module.exports = {
   createTask,
   updateTask,
   deleteTask,
+  updateTasksOrder,
   getTaskById,
   updateTaskSessionInfo,
   loadBoards,

@@ -255,7 +255,7 @@ const API = {
     });
   },
   deleteTask(boardId, projectId, taskId) {
-    this._invalidateCache(`/api/boards/${boardId}`);
+    this._invalidateCache(); // Clear entire cache to ensure fresh data
     return this.request(`/api/boards/${boardId}/projects/${projectId}/tasks/${taskId}`, { method: 'DELETE' });
   },
   moveTask(boardId, taskId, status, projectId, columnOrder = null) {

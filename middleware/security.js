@@ -94,7 +94,7 @@ function contentSecurityPolicy(req, res, next) {
       "https://fonts.gstatic.com " +
       "https://unpkg.com; " +
     "img-src 'self' data: blob: https:; " +
-    "connect-src 'self' ws: wss:; " +
+    "connect-src 'self' ws: wss: https://esm.sh; " +
     "frame-src 'none'; " +
     "object-src 'none';"
   );
@@ -118,9 +118,17 @@ function sanitizeHTML(str) {
 function sanitizeBody(req, res, next) {
   if (req.body && typeof req.body === 'object') {
     for (const key in req.body) {
-      if (typeof req.body[key] === 'string' && !key.includes('html') && !key.includes('description')) {
-        // Preserve HTML for rich text editors, but sanitize other text fields
-        req.body[key] = sanitizeHTML(req.body[key]);
+      // Skip sanitization for paths, URLs, and HTML content
+      const skipKeys = ['html', 'description', 'path', 'projectPath', 'filePath', 'oldPath', 'newPath', 'startFile', 'url', 'openUrl', 'folder', 'command'];
+
+      if (typeof req.body[key] === 'string') {
+        // Check if this key should be skipped
+        const shouldSkip = skipKeys.some(skipKey => key.toLowerCase().includes(skipKey.toLowerCase()));
+
+        if (!shouldSkip) {
+          // Only sanitize non-path, non-HTML text fields
+          req.body[key] = sanitizeHTML(req.body[key]);
+        }
       }
     }
   }

@@ -52,7 +52,7 @@ if (!fsSync.existsSync(ATTACHMENTS_DIR)) {
 async function initServerDatabase() {
   console.log('[DATABASE] Initializing SQLite database...');
   await db.initDatabase();
-  const migrated = db.migrateFromJSON();
+  const migrated = await db.migrateFromJSON();
   if (migrated) {
     console.log('[DATABASE] Migration from JSON completed successfully');
   } else {
@@ -456,6 +456,16 @@ function saveBoards(boards) {
                 if (task.sessionInfo) {
                   db.updateTaskSessionInfo(task.id, task.sessionInfo);
                 }
+              }
+            }
+
+            // Delete tasks that exist in database but not in memory
+            const dbTasks = db.getProjectTasks(project.id);
+            for (const dbTask of dbTasks) {
+              const taskStillExists = project.tasks && project.tasks.some(t => t.id === dbTask.id);
+              if (!taskStillExists) {
+                console.log('[SAVE BOARDS] Deleting task from database:', dbTask.id);
+                db.deleteTask(dbTask.id);
               }
             }
           }
@@ -952,7 +962,6 @@ app.delete('/api/boards/:boardId/projects/:projectId/tasks/:taskId', (req, res) 
       if (file.includes(`img-${taskId.replace('task-', '')}-`) || file.startsWith(`img-${taskId.replace('task-', '')}-`)) {
         try {
           fsSync.unlinkSync(path.join(ATTACHMENTS_DIR, file));
-          console.log('[ATTACHMENT] Deleted attachment on task removal:', file);
         } catch (e) {
           console.error('[ATTACHMENT] Error deleting attachment:', e);
         }
@@ -1126,8 +1135,6 @@ app.post('/api/boards/:boardId/tasks/:taskId/move', (req, res) => {
   const { boardId, taskId } = req.params;
   const { status, projectId, columnOrder } = req.body;
 
-  console.log('[MOVE API] Request:', { taskId, status, columnOrder });
-
   const boards = loadBoards();
   const board = boards.find(b => b.id === boardId);
 
@@ -1158,8 +1165,6 @@ app.post('/api/boards/:boardId/tasks/:taskId/move', (req, res) => {
   // If columnOrder is provided, rebuild task order
   // This handles both same-column reordering and cross-column moves
   if (columnOrder && ((Array.isArray(columnOrder) && columnOrder.length > 0) || (typeof columnOrder === 'object'))) {
-    console.log('[MOVE] Reordering with columnOrder:', JSON.stringify(columnOrder).substring(0, 200));
-
     // Reload the original board to get the current state
     const originalBoards = loadBoards();
     const originalBoard = originalBoards.find(b => b.id === boardId);
@@ -1181,11 +1186,9 @@ app.post('/api/boards/:boardId/tasks/:taskId/move', (req, res) => {
       sourceTasks = columnOrder.from || [];
       targetStatus = columnOrder.toStatus || status;
       sourceStatus = columnOrder.fromStatus;
-      console.log('[MOVE] Using two-column format');
     } else {
       // Old format: simple array of task IDs
       targetTasks = columnOrder;
-      console.log('[MOVE] Using simple array format');
     }
 
     // Create a complete task map from the original board
@@ -1244,7 +1247,31 @@ app.post('/api/boards/:boardId/tasks/:taskId/move', (req, res) => {
       }
     });
 
-    console.log('[MOVE] Task reordering complete');
+    // Save task order to database - use the column order to assign order values
+    const taskOrderUpdates = [];
+    let globalOrder = 0;
+
+    // Assign order based on the column order (targetTasks, then sourceTasks if provided, then all others)
+    targetTasks.forEach(tid => {
+      taskOrderUpdates.push({ id: tid, order: globalOrder++ });
+    });
+
+    if (sourceTasks.length > 0) {
+      sourceTasks.forEach(tid => {
+        taskOrderUpdates.push({ id: tid, order: globalOrder++ });
+      });
+    }
+
+    // Add all other tasks not in targetTasks or sourceTasks
+    allTasksMap.forEach((taskInfo, tid) => {
+      if (!processedTaskIds.has(tid)) {
+        taskOrderUpdates.push({ id: tid, order: globalOrder++ });
+      }
+    });
+
+    if (taskOrderUpdates.length > 0) {
+      db.updateTasksOrder(taskOrderUpdates);
+    }
   }
 
   // Handle project change if specified
