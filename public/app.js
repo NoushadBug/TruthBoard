@@ -1393,7 +1393,7 @@ function editTask(taskId) {
   // Update modal title to indicate we're editing
   const modalTitle = document.getElementById('taskModalTitle');
   if (modalTitle) {
-    modalTitle.textContent = 'EDIT TASK';
+    modalTitle.textContent = `${proj.name} - EDIT TASK`;
   }
 
   // Set Quill editor content if editor exists
@@ -1441,8 +1441,8 @@ function openTaskDetailModal(taskId) {
   state.taskDetail.taskId = taskId;
   state.taskDetail.task = { ...task, projectName: proj.name, projectPath: proj.path };
 
-  // Update modal title
-  document.getElementById('taskDetailTitle').textContent = task.title;
+  // Update modal title with project name
+  document.getElementById('taskDetailTitle').textContent = `${proj.name} - ${task.title}`;
 
   // Populate task details
   document.getElementById('taskDetailTitleText').textContent = task.title;
@@ -2551,12 +2551,21 @@ async function openMonaco(taskId) {
   const task = findTask(taskId);
   if (!task) return;
 
+  const proj = findProjectByTask(taskId);
+  const projectName = proj ? proj.name : 'Unknown Project';
+
   console.log('[OPEN MONACO] Task projectPath:', task.projectPath);
   state.monaco.taskId = task.id;
   state.monaco.projectPath = task.projectPath;
   state.monaco.currentPath = task.projectPath; // Track current browsing path
   console.log('[OPEN MONACO] state.monaco.currentPath:', state.monaco.currentPath);
   console.log('[OPEN MONACO] state.monaco.projectPath:', state.monaco.projectPath);
+
+  // Update modal title with project name
+  const monacoTitle = document.getElementById('monacoModalTitle');
+  if (monacoTitle) {
+    monacoTitle.textContent = `${projectName} - CODE EDITOR`;
+  }
 
   // Open modal first
   openModal('modal-monaco');
