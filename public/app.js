@@ -954,10 +954,15 @@ window.handleTaskAction = async function (taskId, action) {
   }
 };
 
-// Handle task card click - opens task detail modal
+// Handle task card click - opens task detail modal or terminal logs if session is running
 window.handleTaskCardClick = function (event, taskId) {
   event.stopPropagation();
-  openTaskDetailModal(taskId);
+  const task = findTask(taskId);
+  if (task?.sessionRunning) {
+    openTaskTerminalLogs(taskId);
+  } else {
+    openTaskDetailModal(taskId);
+  }
 };
 
 window.switchTaskDetailTab = switchTaskDetailTab;
@@ -2419,8 +2424,8 @@ function clearTaskForm() {
   }
   testCaseCounter = 0;
 
-  // Clear priority
-  document.getElementById('taskPriority').value = '';
+  // Reset priority to default (medium)
+  document.getElementById('taskPriority').value = 'medium';
 
   // Reset modal title to default
   const modalTitle = document.getElementById('taskModalTitle');
