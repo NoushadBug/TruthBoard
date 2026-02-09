@@ -188,12 +188,12 @@ function loadBoards() {
 
     // Migrate: Handle old array format to new object format
     let boards, activeBoard = null;
+    let needsMigration = false;
     if (Array.isArray(data)) {
       // Old format: array of boards
       boards = data;
       activeBoard = null;
-      // Automatically save in new format
-      saveBoardsInNewFormat(boards, activeBoard);
+      needsMigration = true;
     } else {
       // New format: object with boards and activeBoard
       boards = data.boards || [];
@@ -262,6 +262,11 @@ function loadBoards() {
         ];
       }
     });
+
+    // If migration was needed, save in new format with all modifications
+    if (needsMigration) {
+      saveBoardsInNewFormat(boards, activeBoard);
+    }
 
     // Update cache
     boardsCache = boards;
