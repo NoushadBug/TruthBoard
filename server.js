@@ -1149,123 +1149,143 @@ function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', t
     // If autoStart is true and not shellOnly, start the configured AI
     if (!aiAgentConfig.shellOnly && aiAgentConfig.autoStart) {
       const executor = aiAgentConfig.executor || 'CLAUDE_CODE';
-      let cmd = 'claude'; // default
 
-      // Map executor to command
-      const executorCommands = {
-        'CLAUDE_CODE': 'claude --dangerously-skip-permissions',
-        'AMP': 'amp',
-        'GEMINI': 'gemini',
-        'CODEX': 'codex',
-        'OPENCODE': 'opencode',
-        'CURSOR_AGENT': 'cursor-agent',
-        'QWEN_CODE': 'qwencode',
-        'COPILOT': 'copilot',
-        'DROID': 'droid'
-      };
+      // Build the formatted prompt first (needed for OPENCODE and others)
+      let prompt = 'Complete the Task in this project:\n';
+      prompt += `Title: ${taskTitle || '(No title)'}\n`;
 
-      cmd = executorCommands[executor] || aiAgentConfig.customCommand || 'claude --dangerously-skip-permissions';
+      // Process description - convert HTML to markdown-like format
+      let processedDescription = taskDescription || '';
 
-      // Start the AI agent
-      execSync(
-        `tmux send-keys -t "${sessionName}" "${cmd}" Enter`,
-        { stdio: 'ignore' }
-      );
-
-      // Wait a moment for the agent to start
-      setTimeout(() => {
-        // Send formatted task prompt to the terminal
-        try {
-          // Build the formatted prompt
-          let prompt = 'Complete the Task in this project:\n';
-          prompt += `Title: ${taskTitle || '(No title)'}\n`;
-
-          // Process description - convert HTML to markdown-like format
-          let processedDescription = taskDescription || '';
-
-          // Convert HTML img tags to markdown image syntax (using compiled regex)
-          processedDescription = processedDescription.replace(REGEX_PATTERNS.IMG_TAG, (match, src) => {
-            // Check if it's a base64 image
-            if (src.startsWith('data:image/')) {
-              return '[Image: Base64 encoded - not directly viewable in terminal]';
-            }
-            // Check if it's our attachment URL
-            if (src.includes('/api/attachments/file/')) {
-              return `![Image](${src})`;
-            }
-            return `[Image: ${src}]`;
-          });
-
-          // Convert other HTML tags to plain text equivalents (using compiled regex)
-          processedDescription = processedDescription
-            .replace(REGEX_PATTERNS.HTML_BOLD, '**').replace(REGEX_PATTERNS.HTML_BOLD_CLOSE, '**')
-            .replace(REGEX_PATTERNS.HTML_ITALIC, '*').replace(REGEX_PATTERNS.HTML_ITALIC_CLOSE, '*')
-            .replace(REGEX_PATTERNS.HTML_CODE, '`').replace(REGEX_PATTERNS.HTML_CODE_CLOSE, '`')
-            .replace(REGEX_PATTERNS.HTML_PRE, '```\n').replace(REGEX_PATTERNS.HTML_PRE_CLOSE, '\n```')
-            .replace(REGEX_PATTERNS.HTML_P, '\n').replace(REGEX_PATTERNS.HTML_P_CLOSE, '\n')
-            .replace(REGEX_PATTERNS.HTML_BR, '\n')
-            .replace(REGEX_PATTERNS.HTML_LIST, '\n').replace(REGEX_PATTERNS.HTML_LIST_CLOSE, '\n')
-            .replace(REGEX_PATTERNS.HTML_LI, '• ').replace(REGEX_PATTERNS.HTML_LI_CLOSE, '\n')
-            .replace(REGEX_PATTERNS.HTML_H1, '\n# ').replace(REGEX_PATTERNS.HTML_H1_CLOSE, '\n')
-            .replace(REGEX_PATTERNS.HTML_H2, '\n## ').replace(REGEX_PATTERNS.HTML_H2_CLOSE, '\n')
-            .replace(REGEX_PATTERNS.HTML_H3, '\n### ').replace(REGEX_PATTERNS.HTML_H3_CLOSE, '\n')
-            .replace(REGEX_PATTERNS.HTML_BLOCKQUOTE, '> ').replace(REGEX_PATTERNS.HTML_BLOCKQUOTE_CLOSE, '\n')
-            .replace(REGEX_PATTERNS.HTML_ANCHOR, '[$2]($1)')
-            .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
-            .replace(REGEX_PATTERNS.HTML_TAGS_TO_REMOVE, '') // Remove any remaining HTML tags
-            .trim();
-
-          if (processedDescription) {
-            prompt += `Description:\n${processedDescription}\n`;
-          }
-
-          // Add attachments list separately for clarity
-          if (taskAttachments && taskAttachments.length > 0) {
-            prompt += '\nAttached Files:\n';
-            taskAttachments.forEach(att => {
-              prompt += `  - ${att.type}: ${att.path}\n`;
-            });
-          }
-
-          // Add subtasks if present - these will be handled by sub-agents
-          if (taskSubtasks && taskSubtasks.length > 0) {
-            prompt += '\nSubtasks (for sub-agent delegation):\n';
-            taskSubtasks.forEach((subtask, index) => {
-              const completed = subtask.completed ? '[x]' : '[ ]';
-              prompt += `  ${completed} ${index + 1}. ${subtask.title}`;
-              if (subtask.description) {
-                prompt += `: ${subtask.description}`;
-              }
-              prompt += '\n';
-            });
-            prompt += '\nNote: This task has subtasks that should be delegated to sub-agents. Each subtask represents a specific unit of work that can be handled independently.\n';
-          }
-
-          prompt += '\nMake sure you are tracking the system/project with git so that the changes are reversible on demand';
-
-          // Escape the prompt for shell
-          const safePrompt = prompt
-            .replace(/\\/g, '\\\\')
-            .replace(/"/g, '\\"')
-            .replace(/\$/g, '\\$')
-            .replace(/`/g, '\\`')
-            .replace(/'/g, "\\'");
-
-          // First, clear the line (Ctrl-U) to avoid any partial input
-          execSync(`tmux send-keys -t "${sessionName}" C-u`, { stdio: 'ignore' });
-
-          // Send the formatted prompt
-          execSync(`tmux send-keys -t "${sessionName}" "${safePrompt}"`, { stdio: 'ignore' });
-
-          // Send Enter to submit
-          execSync(`tmux send-keys -t "${sessionName}" Enter`, { stdio: 'ignore' });
-
-          console.log(`[TASK PROMPT] Sent formatted prompt for task ${taskId} with ${taskAttachments.length} attachments`);
-        } catch (e) {
-          // Ignore errors sending the prompt
-          console.error('Failed to send task prompt:', e.message);
+      // Convert HTML img tags to markdown image syntax (using compiled regex)
+      processedDescription = processedDescription.replace(REGEX_PATTERNS.IMG_TAG, (match, src) => {
+        // Check if it's a base64 image
+        if (src.startsWith('data:image/')) {
+          return '[Image: Base64 encoded - not directly viewable in terminal]';
         }
-      }, 2000); // Wait 2 seconds for agent to start
+        // Check if it's our attachment URL
+        if (src.includes('/api/attachments/file/')) {
+          return `![Image](${src})`;
+        }
+        return `[Image: ${src}]`;
+      });
+
+      // Convert other HTML tags to plain text equivalents (using compiled regex)
+      processedDescription = processedDescription
+        .replace(REGEX_PATTERNS.HTML_BOLD, '**').replace(REGEX_PATTERNS.HTML_BOLD_CLOSE, '**')
+        .replace(REGEX_PATTERNS.HTML_ITALIC, '*').replace(REGEX_PATTERNS.HTML_ITALIC_CLOSE, '*')
+        .replace(REGEX_PATTERNS.HTML_CODE, '`').replace(REGEX_PATTERNS.HTML_CODE_CLOSE, '`')
+        .replace(REGEX_PATTERNS.HTML_PRE, '```\n').replace(REGEX_PATTERNS.HTML_PRE_CLOSE, '\n```')
+        .replace(REGEX_PATTERNS.HTML_P, '\n').replace(REGEX_PATTERNS.HTML_P_CLOSE, '\n')
+        .replace(REGEX_PATTERNS.HTML_BR, '\n')
+        .replace(REGEX_PATTERNS.HTML_LIST, '\n').replace(REGEX_PATTERNS.HTML_LIST_CLOSE, '\n')
+        .replace(REGEX_PATTERNS.HTML_LI, '• ').replace(REGEX_PATTERNS.HTML_LI_CLOSE, '\n')
+        .replace(REGEX_PATTERNS.HTML_H1, '\n# ').replace(REGEX_PATTERNS.HTML_H1_CLOSE, '\n')
+        .replace(REGEX_PATTERNS.HTML_H2, '\n## ').replace(REGEX_PATTERNS.HTML_H2_CLOSE, '\n')
+        .replace(REGEX_PATTERNS.HTML_H3, '\n### ').replace(REGEX_PATTERNS.HTML_H3_CLOSE, '\n')
+        .replace(REGEX_PATTERNS.HTML_BLOCKQUOTE, '> ').replace(REGEX_PATTERNS.HTML_BLOCKQUOTE_CLOSE, '\n')
+        .replace(REGEX_PATTERNS.HTML_ANCHOR, '[$2]($1)')
+        .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+        .replace(REGEX_PATTERNS.HTML_TAGS_TO_REMOVE, '') // Remove any remaining HTML tags
+        .trim();
+
+      if (processedDescription) {
+        prompt += `Description:\n${processedDescription}\n`;
+      }
+
+      // Add attachments list separately for clarity
+      if (taskAttachments && taskAttachments.length > 0) {
+        prompt += '\nAttached Files:\n';
+        taskAttachments.forEach(att => {
+          prompt += `  - ${att.type}: ${att.path}\n`;
+        });
+      }
+
+      // Add subtasks if present - these will be handled by sub-agents
+      if (taskSubtasks && taskSubtasks.length > 0) {
+        prompt += '\nSubtasks (for sub-agent delegation):\n';
+        taskSubtasks.forEach((subtask, index) => {
+          const completed = subtask.completed ? '[x]' : '[ ]';
+          prompt += `  ${completed} ${index + 1}. ${subtask.title}`;
+          if (subtask.description) {
+            prompt += `: ${subtask.description}`;
+          }
+          prompt += '\n';
+        });
+        prompt += '\nNote: This task has subtasks that should be delegated to sub-agents. Each subtask represents a specific unit of work that can be handled independently.\n';
+      }
+
+      prompt += '\nMake sure you are tracking the system/project with git so that the changes are reversible on demand';
+
+      // Special handling for OPENCODE executor - uses "opencode run" syntax
+      if (executor === 'OPENCODE') {
+        // Escape the prompt for shell (OPENCODE needs it in quotes)
+        const safePrompt = prompt
+          .replace(/\\/g, '\\\\')
+          .replace(/"/g, '\\"')
+          .replace(/\$/g, '\\$')
+          .replace(/`/g, '\\`')
+          .replace(/'/g, "\\'");
+
+        // Run: opencode run "prompt"
+        const openCodeCmd = `opencode run "${safePrompt}"`;
+        execSync(
+          `tmux send-keys -t "${sessionName}" "${openCodeCmd}" Enter`,
+          { stdio: 'ignore' }
+        );
+        console.log(`[TASK PROMPT] Sent OPENCODE prompt for task ${taskId}`);
+      } else {
+        // Standard handling for other executors
+        let cmd = 'claude'; // default
+
+        // Map executor to command
+        const executorCommands = {
+          'CLAUDE_CODE': 'claude --dangerously-skip-permissions',
+          'AMP': 'amp',
+          'GEMINI': 'gemini',
+          'CODEX': 'codex',
+          'CURSOR_AGENT': 'cursor-agent',
+          'QWEN_CODE': 'qwencode',
+          'COPILOT': 'copilot',
+          'DROID': 'droid'
+        };
+
+        cmd = executorCommands[executor] || aiAgentConfig.customCommand || 'claude --dangerously-skip-permissions';
+
+        // Start the AI agent
+        execSync(
+          `tmux send-keys -t "${sessionName}" "${cmd}" Enter`,
+          { stdio: 'ignore' }
+        );
+
+        // Wait a moment for the agent to start
+        setTimeout(() => {
+          // Send formatted task prompt to the terminal
+          try {
+            // Escape the prompt for shell
+            const safePrompt = prompt
+              .replace(/\\/g, '\\\\')
+              .replace(/"/g, '\\"')
+              .replace(/\$/g, '\\$')
+              .replace(/`/g, '\\`')
+              .replace(/'/g, "\\'");
+
+            // First, clear the line (Ctrl-U) to avoid any partial input
+            execSync(`tmux send-keys -t "${sessionName}" C-u`, { stdio: 'ignore' });
+
+            // Send the formatted prompt
+            execSync(`tmux send-keys -t "${sessionName}" "${safePrompt}"`, { stdio: 'ignore' });
+
+            // Send Enter to submit
+            execSync(`tmux send-keys -t "${sessionName}" Enter`, { stdio: 'ignore' });
+
+            console.log(`[TASK PROMPT] Sent formatted prompt for task ${taskId} with ${taskAttachments.length} attachments`);
+          } catch (e) {
+            // Ignore errors sending the prompt
+            console.error('Failed to send task prompt:', e.message);
+          }
+        }, 2000); // Wait 2 seconds for agent to start
+      }
     }
 
     // Store session info for persistence
