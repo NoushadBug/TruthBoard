@@ -209,14 +209,14 @@ const API = {
   },
 
   // Tasks
-  createTask(boardId, projectId, title, description, aiAgent, attachments = [], priority = null, testCases = []) {
+  createTask(boardId, projectId, title, description, aiAgent, attachments = [], priority = null, testCases = [], subtasks = []) {
     this._invalidateCache(`/api/boards/${boardId}`);
     return this.request(`/api/boards/${boardId}/projects/${projectId}/tasks`, {
       method: 'POST',
-      body: JSON.stringify({ title, description, aiAgent, attachments, priority, testCases })
+      body: JSON.stringify({ title, description, aiAgent, attachments, priority, testCases, subtasks })
     });
   },
-  updateTask(boardId, projectId, taskId, title, description, status, aiAgent, attachments = null, priority = null, testCases = null) {
+  updateTask(boardId, projectId, taskId, title, description, status, aiAgent, attachments = null, priority = null, testCases = null, subtasks = null) {
     this._invalidateCache(`/api/boards/${boardId}`);
     const body = { title, description, status, aiAgent, priority };
     if (attachments !== null) {
@@ -224,6 +224,9 @@ const API = {
     }
     if (testCases !== null) {
       body.testCases = testCases;
+    }
+    if (subtasks !== null) {
+      body.subtasks = subtasks;
     }
     return this.request(`/api/boards/${boardId}/projects/${projectId}/tasks/${taskId}`, {
       method: 'PUT',
@@ -243,11 +246,11 @@ const API = {
   },
 
   // Sessions
-  startSession(taskId, projectPath, aiAgent, taskTitle, taskDescription, taskAttachments = []) {
+  startSession(taskId, projectPath, aiAgent, taskTitle, taskDescription, taskAttachments = [], taskSubtasks = []) {
     this._invalidateCache();
     return this.request('/api/sessions/start', {
       method: 'POST',
-      body: JSON.stringify({ taskId, projectPath, aiAgent, taskTitle, taskDescription, taskAttachments })
+      body: JSON.stringify({ taskId, projectPath, aiAgent, taskTitle, taskDescription, taskAttachments, taskSubtasks })
     });
   },
   stopSession(taskId) {

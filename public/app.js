@@ -122,6 +122,14 @@ function debugError(...args) {
   if (DEBUG) console.error(...args);
 }
 
+// Escape HTML to prevent XSS
+function escapeHtml(text) {
+  if (!text) return '';
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
 // AI Agent configuration presets
 const AI_EXECUTORS = [
   { value: 'CLAUDE_CODE', label: 'Claude Code' },
@@ -190,7 +198,8 @@ const state = {
     selectedTaskIds: new Set()
   },
   taskAttachments: [], // Temporary storage for attachments when editing task
-  taskTestCases: [] // Temporary storage for test cases when editing task
+  taskTestCases: [], // Temporary storage for test cases when editing task
+  taskSubtasks: [] // Temporary storage for subtasks when editing task
 };
 
 // Format file size
@@ -854,7 +863,7 @@ window.handleTaskAction = async function (taskId, action) {
           needsStatusUpdate = true;
         }
 
-        await API.startSession(taskId, task.projectPath, aiConfig, task.title, task.description || '', taskAttachments);
+        await API.startSession(taskId, task.projectPath, aiConfig, task.title, task.description || '', taskAttachments, task.subtasks || []);
 
         // Move task to inprogress if it was in todo
         if (needsStatusUpdate) {
@@ -1427,6 +1436,10 @@ function editTask(taskId) {
   state.taskTestCases = task.testCases ? [...task.testCases] : [];
   renderTestCasesForm();
 
+  // Load subtasks
+  state.taskSubtasks = task.subtasks ? [...task.subtasks] : [];
+  renderSubtasksForm();
+
   openModal('modal-task');
 }
 
@@ -1514,6 +1527,7 @@ function switchTaskDetailTab(tabName) {
   document.getElementById('task-detail-content-details').style.display = tabName === 'details' ? 'block' : 'none';
   document.getElementById('task-detail-content-logs').style.display = tabName === 'logs' ? 'block' : 'none';
   document.getElementById('task-detail-content-testcases').style.display = tabName === 'testcases' ? 'block' : 'none';
+  document.getElementById('task-detail-content-subtasks').style.display = tabName === 'subtasks' ? 'block' : 'none';
 
   // Load xterm and logs when switching to logs tab
   if (tabName === 'logs' && state.taskDetail.taskId) {
@@ -1523,6 +1537,11 @@ function switchTaskDetailTab(tabName) {
   // Load test cases when switching to test cases tab
   if (tabName === 'testcases' && state.taskDetail.taskId) {
     renderTestCases();
+  }
+
+  // Load subtasks when switching to subtasks tab
+  if (tabName === 'subtasks' && state.taskDetail.taskId) {
+    renderSubtasks();
   }
 }
 
@@ -1663,6 +1682,71 @@ document.addEventListener('DOMContentLoaded', () => {
     btnRunTests.addEventListener('click', runTests);
   }
 });
+
+// Subtasks Functions
+function renderSubtasks() {
+  const task = state.taskDetail.task;
+  const subtasks = task.subtasks || [];
+
+  const subtasksList = document.getElementById('subtasksList');
+  const subtasksCount = document.getElementById('subtasksCount');
+
+  // Update count badge
+  const completedCount = subtasks.filter(st => st.completed).length;
+  if (subtasksCount) {
+    subtasksCount.textContent = `${completedCount}/${subtasks.length} completed`;
+  }
+
+  if (subtasks.length === 0) {
+    subtasksList.innerHTML = '<p class="help is-size-7 text-muted">No subtasks defined. Edit this task to add subtasks for sub-agent delegation.</p>';
+    return;
+  }
+
+  let html = '<div class="subtasks-container">';
+  subtasks.forEach((st, index) => {
+    const completedClass = st.completed ? 'completed' : '';
+    const checkedAttr = st.completed ? 'checked' : '';
+
+    html += `
+      <div class="subtask-item ${completedClass}" data-subtask-index="${index}">
+        <div class="subtask-item-header">
+          <input type="checkbox" class="subtask-item-checkbox" ${checkedAttr} onchange="toggleSubtaskCompletion('${task.id}', ${index}, this.checked)">
+          <div class="subtask-item-title">${escapeHtml(st.title || 'Untitled Subtask')}</div>
+        </div>
+        ${st.description ? `<div class="subtask-item-description">${escapeHtml(st.description)}</div>` : ''}
+      </div>
+    `;
+  });
+  html += '</div>';
+
+  subtasksList.innerHTML = html;
+}
+
+window.toggleSubtaskCompletion = async function(taskId, subtaskIndex, isCompleted) {
+  try {
+    const task = findTask(taskId);
+    if (!task) return;
+
+    const proj = findProjectByTask(taskId);
+    if (!proj) return;
+
+    // Update local state
+    if (task.subtasks && task.subtasks[subtaskIndex]) {
+      task.subtasks[subtaskIndex].completed = isCompleted;
+    }
+
+    // Update on server
+    await API.updateTask(state.currentBoard.id, proj.id, taskId, task.title, task.description, task.status, task.aiAgent, null, task.priority, null, task.subtasks);
+
+    // Re-render subtasks
+    renderSubtasks();
+
+    showToast('Subtask updated!', 'success');
+  } catch (err) {
+    debugError('Failed to update subtask:', err);
+    showToast('Failed to update subtask: ' + err.message, 'danger');
+  }
+};
 
 async function loadTaskLogs() {
   if (!state.taskDetail.taskId) return;
@@ -2327,6 +2411,112 @@ function renderTestCasesForm() {
   testCaseCounter = state.taskTestCases.length;
 }
 
+// Subtask Form Functions
+let subtaskCounter = 0;
+
+window.addSubtask = function() {
+  const template = document.getElementById('subtask-template');
+  const clone = template.content.cloneNode(true);
+  const subtaskItem = clone.querySelector('.subtask-edit-item');
+  subtaskItem.dataset.index = subtaskCounter++;
+
+  const subtasksList = document.getElementById('taskSubtasksList');
+
+  // Clear the "No subtasks" message if this is the first subtask
+  if (state.taskSubtasks.length === 0) {
+    subtasksList.innerHTML = '';
+  }
+
+  subtasksList.appendChild(subtaskItem);
+  updateSubtaskNumbers();
+
+  // Add empty subtask to state
+  state.taskSubtasks.push({
+    id: `st-${Date.now()}-${subtaskCounter}`,
+    title: '',
+    description: '',
+    completed: false
+  });
+};
+
+window.removeSubtask = function(button) {
+  const subtaskItem = button.closest('.subtask-edit-item');
+  const index = parseInt(subtaskItem.dataset.index);
+
+  // Remove from state
+  const stateIndex = state.taskSubtasks.findIndex(st => st.id.includes(`-${index + 1}`));
+  if (stateIndex > -1) {
+    state.taskSubtasks.splice(stateIndex, 1);
+  }
+
+  // Remove from DOM
+  subtaskItem.remove();
+  updateSubtaskNumbers();
+
+  // Show "No subtasks" message if all are removed
+  const subtasksList = document.getElementById('taskSubtasksList');
+  if (subtasksList.children.length === 0) {
+    subtasksList.innerHTML = '<p class="help is-size-7 text-muted">No subtasks</p>';
+  }
+};
+
+function updateSubtaskNumbers() {
+  const subtasks = document.querySelectorAll('.subtask-edit-item');
+  subtasks.forEach((st, index) => {
+    st.querySelector('.subtask-number').textContent = `#${index + 1}`;
+  });
+}
+
+function collectSubtasksFromForm() {
+  const subtasks = [];
+  const subtaskItems = document.querySelectorAll('.subtask-edit-item');
+
+  subtaskItems.forEach((item, index) => {
+    const title = item.querySelector('.subtask-title')?.value || '';
+    const description = item.querySelector('.subtask-description')?.value || '';
+    const completed = item.querySelector('.subtask-completed')?.checked || false;
+
+    if (title || description) {
+      subtasks.push({
+        id: state.taskSubtasks[index]?.id || `st-${Date.now()}-${index}`,
+        title,
+        description,
+        completed
+      });
+    }
+  });
+
+  return subtasks;
+}
+
+function renderSubtasksForm() {
+  const subtasksList = document.getElementById('taskSubtasksList');
+
+  if (state.taskSubtasks.length === 0) {
+    subtasksList.innerHTML = '<p class="help is-size-7 text-muted">No subtasks</p>';
+    return;
+  }
+
+  subtasksList.innerHTML = '';
+
+  state.taskSubtasks.forEach((st, index) => {
+    const template = document.getElementById('subtask-template');
+    const clone = template.content.cloneNode(true);
+    const subtaskItem = clone.querySelector('.subtask-edit-item');
+    subtaskItem.dataset.index = index;
+
+    // Populate fields
+    subtaskItem.querySelector('.subtask-title').value = st.title || '';
+    subtaskItem.querySelector('.subtask-description').value = st.description || '';
+    subtaskItem.querySelector('.subtask-completed').checked = st.completed || false;
+
+    subtasksList.appendChild(subtaskItem);
+  });
+
+  updateSubtaskNumbers();
+  subtaskCounter = state.taskSubtasks.length;
+}
+
 async function saveTask() {
   const editId = document.getElementById('taskEditId')?.value || '';
   const projectName = document.getElementById('taskProjectSelect')?.value || '';
@@ -2364,6 +2554,9 @@ async function saveTask() {
   // Collect test cases from form
   const testCases = collectTestCasesFromForm();
 
+  // Collect subtasks from form
+  const subtasks = collectSubtasksFromForm();
+
   // Find project by name (case-insensitive)
   const project = state.currentBoard?.projects.find(p =>
     p.name.toLowerCase() === projectName.toLowerCase()
@@ -2383,10 +2576,10 @@ async function saveTask() {
   try {
     if (editId) {
       const proj = findProjectByTask(editId);
-      await API.updateTask(state.currentBoard.id, proj.id, editId, title, description, null, aiAgent, state.taskAttachments, priority, testCases);
+      await API.updateTask(state.currentBoard.id, proj.id, editId, title, description, null, aiAgent, state.taskAttachments, priority, testCases, subtasks);
       showToast('Task updated!', 'success');
     } else {
-      await API.createTask(state.currentBoard.id, projectId, title, description, aiAgent, state.taskAttachments, priority, testCases);
+      await API.createTask(state.currentBoard.id, projectId, title, description, aiAgent, state.taskAttachments, priority, testCases, subtasks);
       showToast('Task created!', 'success');
     }
     closeModal('modal-task');
@@ -2423,6 +2616,14 @@ function clearTaskForm() {
     testCasesList.innerHTML = '<p class="help is-size-7 text-muted">No test cases</p>';
   }
   testCaseCounter = 0;
+
+  // Clear subtasks
+  state.taskSubtasks = [];
+  const subtasksList = document.getElementById('taskSubtasksList');
+  if (subtasksList) {
+    subtasksList.innerHTML = '<p class="help is-size-7 text-muted">No subtasks</p>';
+  }
+  subtaskCounter = 0;
 
   // Reset priority to default (medium)
   document.getElementById('taskPriority').value = 'medium';

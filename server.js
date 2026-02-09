@@ -235,6 +235,11 @@ function loadBoards() {
           if (!task.testCases) {
             task.testCases = [];
           }
+
+          // Migrate: add subtasks if missing
+          if (!task.subtasks) {
+            task.subtasks = [];
+          }
         });
       });
 
@@ -699,6 +704,7 @@ app.post('/api/boards/:boardId/projects/:projectId/tasks', (req, res) => {
     attachments: attachments || [], // File and folder attachments
     priority: req.body.priority || null,
     testCases: req.body.testCases || [], // Test cases
+    subtasks: req.body.subtasks || [], // Subtasks for sub-agent delegation
     sessionInfo: {
       sessionName: `truthB-task-${Date.now()}`,
       sessionStartedAt: null,
@@ -743,6 +749,7 @@ app.put('/api/boards/:boardId/projects/:projectId/tasks/:taskId', (req, res) => 
   if (attachments !== undefined) task.attachments = attachments;
   if (req.body.priority !== undefined) task.priority = req.body.priority;
   if (req.body.testCases !== undefined) task.testCases = req.body.testCases;
+  if (req.body.subtasks !== undefined) task.subtasks = req.body.subtasks;
 
   saveBoards(boards);
   res.json(task);
@@ -1099,7 +1106,7 @@ app.post('/api/boards/:boardId/tasks/:taskId/move', (req, res) => {
 // Session Management
 // ============================================
 
-function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', taskDescription = '', sessionMode = 'tmux', taskAttachments = []) {
+function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', taskDescription = '', sessionMode = 'tmux', taskAttachments = [], taskSubtasks = []) {
   const sessionName = `truthB-${taskId}`;
 
   // Validate path
@@ -1220,6 +1227,20 @@ function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', t
             });
           }
 
+          // Add subtasks if present - these will be handled by sub-agents
+          if (taskSubtasks && taskSubtasks.length > 0) {
+            prompt += '\nSubtasks (for sub-agent delegation):\n';
+            taskSubtasks.forEach((subtask, index) => {
+              const completed = subtask.completed ? '[x]' : '[ ]';
+              prompt += `  ${completed} ${index + 1}. ${subtask.title}`;
+              if (subtask.description) {
+                prompt += `: ${subtask.description}`;
+              }
+              prompt += '\n';
+            });
+            prompt += '\nNote: This task has subtasks that should be delegated to sub-agents. Each subtask represents a specific unit of work that can be handled independently.\n';
+          }
+
           prompt += '\nMake sure you are tracking the system/project with git so that the changes are reversible on demand';
 
           // Escape the prompt for shell
@@ -1301,7 +1322,7 @@ function stopSession(taskId) {
 }
 
 app.post('/api/sessions/start', (req, res) => {
-  const { taskId, projectPath, aiAgent, taskTitle, taskDescription, sessionMode = 'tmux', taskAttachments = [] } = req.body;
+  const { taskId, projectPath, aiAgent, taskTitle, taskDescription, sessionMode = 'tmux', taskAttachments = [], taskSubtasks = [] } = req.body;
 
   if (!taskId || !projectPath) {
     return res.status(400).json({ error: 'taskId and projectPath are required' });
@@ -1316,7 +1337,7 @@ app.post('/api/sessions/start', (req, res) => {
 
     console.log('[SESSION] Starting with attachments:', attachments);
 
-    const result = startSession(taskId, projectPath, aiAgent, taskTitle, taskDescription, sessionMode, attachments);
+    const result = startSession(taskId, projectPath, aiAgent, taskTitle, taskDescription, sessionMode, attachments, taskSubtasks);
 
     // Update task status in data
     const boards = loadBoards();

@@ -2076,3 +2076,113 @@ kbd {
   width: 100%;
   justify-content: center;
 }
+
+/* ============================================
+   SUBTASKS STYLING
+   ============================================ */
+
+/* Subtask Edit Form */
+.subtask-edit-item {
+  background: #fff9e6;
+  border: 2px solid var(--border-black);
+  border-radius: 8px;
+  padding: 1rem;
+  margin-bottom: 1rem;
+  box-shadow: 2px 2px 0 var(--border-black);
+}
+
+[data-theme="dark"] .subtask-edit-item {
+  background: #3a3a2a;
+  border-color: #000000;
+  box-shadow: 2px 2px 0 #000000;
+}
+
+.subtask-edit-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+[data-theme="dark"] .subtask-edit-header {
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+
+.subtask-number {
+  font-weight: 600;
+  color: var(--neo-orange);
+  font-size: 0.9rem;
+}
+
+.subtask-edit-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* Subtask display in task detail modal */
+.subtask-item {
+  background: #fff9e6;
+  border: 2px solid var(--border-black);
+  border-radius: 8px;
+  padding: 1rem;
+  margin-bottom: 0.75rem;
+  box-shadow: 2px 2px 0 var(--border-black);
+}
+
+[data-theme="dark"] .subtask-item {
+  background: #3a3a2a;
+  border-color: #000000;
+  box-shadow: 2px 2px 0 #000000;
+}
+
+.subtask-item.completed {
+  opacity: 0.7;
+}
+
+.subtask-item.completed .subtask-item-title {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.subtask-item-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.subtask-item-title {
+  font-weight: 600;
+  font-size: 1rem;
+  color: var(--text-primary);
+  flex: 1;
+}
+
+.subtask-item-description {
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  margin-top: 0.5rem;
+  white-space: pre-wrap;
+}
+
+.subtask-item-checkbox {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--neo-orange);
+  cursor: pointer;
+}
+
+.subtask-badge {
+  display: inline-block;
+  background: var(--neo-orange);
+  color: white;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+  text-transform: uppercase;
+}

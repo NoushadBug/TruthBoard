@@ -416,6 +416,22 @@
             <p class="help is-size-7 text-muted">No test cases</p>
           </div>
         </div>
+
+        <!-- Subtasks Section -->
+        <div class="field">
+          <label class="label">SUBTASKS</label>
+          <p class="help is-size-7 mb-2">Define subtasks for this task. These will be delegated to sub-agents when the session starts.</p>
+          <div class="buttons">
+            <button type="button" class="button is-small" onclick="addSubtask()">
+              <span class="icon"><i class="bx bx-plus"></i></span>
+              <span>Add Subtask</span>
+            </button>
+          </div>
+          <div id="taskSubtasksList" style="margin-top: 0.5rem;">
+            <!-- Subtasks will be rendered here -->
+            <p class="help is-size-7 text-muted">No subtasks</p>
+          </div>
+        </div>
       </section>
       <footer class="modal-card-foot">
         <div class="button-group-right" style="margin-left: 0;">
@@ -474,6 +490,34 @@
     </div>
   </template>
 
+  <!-- Subtask Template (hidden, used for cloning) -->
+  <template id="subtask-template">
+    <div class="subtask-edit-item">
+      <div class="subtask-edit-header">
+        <span class="subtask-number"></span>
+        <button type="button" class="button is-small is-danger is-light subtask-remove" onclick="removeSubtask(this)">
+          <span class="icon"><i class="bx bx-x"></i></span>
+        </button>
+      </div>
+      <div class="subtask-edit-fields">
+        <div class="field">
+          <label class="label is-small">Subtask Title</label>
+          <input type="text" class="input is-small subtask-title" placeholder="e.g., Implement user authentication">
+        </div>
+        <div class="field">
+          <label class="label is-small">Description</label>
+          <textarea class="textarea is-small subtask-description" rows="2" placeholder="What should the sub-agent accomplish?"></textarea>
+        </div>
+        <div class="field">
+          <label class="checkbox is-small">
+            <input type="checkbox" class="subtask-completed">
+            Completed
+          </label>
+        </div>
+      </div>
+    </div>
+  </template>
+
   <!-- Task Detail Modal -->
   <div id="modal-task-detail" class="modal">
     <div class="modal-background" data-close="modal-task-detail"></div>
@@ -487,6 +531,7 @@
           <button class="task-detail-tab active" data-tab="details">Details</button>
           <button class="task-detail-tab" data-tab="logs">Terminal Logs</button>
           <button class="task-detail-tab" data-tab="testcases">Test Cases</button>
+          <button class="task-detail-tab" data-tab="subtasks">Subtasks</button>
         </div>
         <div id="task-detail-content-details">
           <!-- Task Title Section -->
@@ -584,6 +629,22 @@
           </div>
           <div id="testResults" class="test-results" style="display: none; margin-top: 1.5rem;">
             <!-- Test results will be displayed here -->
+          </div>
+        </div>
+        <div id="task-detail-content-subtasks" style="display: none;">
+          <div class="subtasks-header">
+            <div class="level">
+              <div class="level-left">
+                <h3 class="title is-6">Subtasks</h3>
+              </div>
+              <div class="level-right">
+                <span id="subtasksCount" class="tag is-dark">0 subtasks</span>
+              </div>
+            </div>
+          </div>
+          <div id="subtasksList" class="subtasks-list">
+            <!-- Subtasks will be rendered here -->
+            <p class="help is-size-7 text-muted">No subtasks defined. Edit this task to add subtasks for sub-agent delegation.</p>
           </div>
         </div>
       </section>
