@@ -1994,7 +1994,7 @@ async function interruptTerminal() {
   }
 }
 
-// Paste from clipboard to terminal
+// Paste text to terminal (sends Ctrl+Shift+V)
 async function pasteToTerminal() {
   if (!state.xterm.terminal) {
     showToast('Terminal not ready', 'warning');
@@ -2002,28 +2002,39 @@ async function pasteToTerminal() {
   }
 
   try {
-    // Try to get text from clipboard
-    const text = await navigator.clipboard.readText();
-
-    if (!text) {
-      showToast('Clipboard is empty', 'warning');
-      return;
+    // Send Ctrl+Shift+V key sequence to terminal
+    state.xterm.terminal.focus();
+    const data = String.fromCharCode(22, 118); // Ctrl+Shift+V (Ctrl+V with Shift)
+    if (state.xterm.ws && state.xterm.ws.readyState === WebSocket.OPEN) {
+      state.xterm.ws.send(JSON.stringify({ type: 'input', input: data }));
     }
 
-    // Use the terminal's paste method
-    if (typeof state.xterm.terminal.paste === 'function') {
-      state.xterm.terminal.paste(text);
-    } else {
-      // Fallback: send via WebSocket
-      if (state.xterm.ws && state.xterm.ws.readyState === WebSocket.OPEN) {
-        state.xterm.ws.send(JSON.stringify({ type: 'input', input: text }));
-      }
-    }
-
-    showToast('Pasted to terminal', 'success');
+    showToast('Sent Ctrl+Shift+V to terminal (Paste Text)', 'success');
   } catch (err) {
-    debugError('Clipboard API failed:', err);
-    showToast('Could not access clipboard. Press Ctrl+Shift+V in terminal.', 'warning');
+    debugError('Failed to send paste command:', err);
+    showToast('Failed to send paste command', 'danger');
+  }
+}
+
+// Paste image to terminal (sends Ctrl+V)
+async function pasteImageToTerminal() {
+  if (!state.xterm.terminal) {
+    showToast('Terminal not ready', 'warning');
+    return;
+  }
+
+  try {
+    // Send Ctrl+V key sequence to terminal
+    state.xterm.terminal.focus();
+    const data = String.fromCharCode(22, 86); // Ctrl+V (uppercase V)
+    if (state.xterm.ws && state.xterm.ws.readyState === WebSocket.OPEN) {
+      state.xterm.ws.send(JSON.stringify({ type: 'input', input: data }));
+    }
+
+    showToast('Sent Ctrl+V to terminal (Paste Image)', 'success');
+  } catch (err) {
+    debugError('Failed to send paste command:', err);
+    showToast('Failed to send paste command', 'danger');
   }
 }
 
@@ -3432,6 +3443,7 @@ function attachEventListeners() {
   document.getElementById('btnRefreshTaskLogs')?.addEventListener('click', refreshTaskLogs);
   document.getElementById('btnInterruptTerminal')?.addEventListener('click', interruptTerminal);
   document.getElementById('btnPasteTerminal')?.addEventListener('click', pasteToTerminal);
+  document.getElementById('btnPasteImageTerminal')?.addEventListener('click', pasteImageToTerminal);
 
   // Task detail modal tabs
   document.querySelectorAll('.task-detail-tab').forEach(tab => {
