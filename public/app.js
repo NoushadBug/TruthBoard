@@ -397,6 +397,8 @@ async function selectBoard(boardId) {
     }
 
     const all = await API.getBoards();
+    // Update state.boards with fresh data
+    state.boards = all;
     // Memory optimization: Clear previous board data to free memory
     if (state.currentBoard && state.currentBoard.id !== boardId) {
       state.currentBoard.projects?.forEach(proj => {
@@ -1265,8 +1267,12 @@ async function saveColumns() {
       ids.add(col.id);
     }
 
-    await API.updateBoard(state.currentBoard.id, state.currentBoard.name, state.currentBoard.description, tempColumns);
+    // Update the board and get the updated board data
+    const updatedBoard = await API.updateBoard(state.currentBoard.id, state.currentBoard.name, state.currentBoard.description, tempColumns);
+
+    // Fetch fresh boards data to ensure we have the latest state
     await selectBoard(state.currentBoard.id);
+
     closeModal('modal-columns');
     showToast('Columns saved!', 'success');
   } catch (err) {
@@ -1473,6 +1479,12 @@ function openTaskDetailModal(taskId) {
   const editCodeBtn = document.getElementById('btnEditCodeFromLogs');
   if (editCodeBtn) {
     editCodeBtn.setAttribute('onclick', `event.stopPropagation(); handleTaskAction('${taskId}', 'edit')`);
+  }
+
+  // Update Edit Task button with current task ID - set onclick attribute directly
+  const editTaskBtn = document.getElementById('btnEditTaskFromDetail');
+  if (editTaskBtn) {
+    editTaskBtn.setAttribute('onclick', `event.stopPropagation(); handleTaskAction('${taskId}', 'editTask')`);
   }
 
   // Reset to details tab
