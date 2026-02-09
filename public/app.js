@@ -681,6 +681,10 @@ function renderBoardView() {
     </div>
   `;
 
+  // Debug: Log the HTML for columns
+  console.log('[DEBUG] Total columns:', columns.length);
+  console.log('[DEBUG] Columns HTML:', container.innerHTML);
+
   // Attach event listeners to buttons
   attachTaskButtonListeners();
 
@@ -697,9 +701,10 @@ function renderColumn(status, title, color, totalColumns, index) {
 
   // Calculate column width based on total columns
   // Bulma has 12 column grid, so we divide 12 by total columns
-  const columnWidth = Math.floor(12 / totalColumns);
+  // For 5 columns, use custom is-2.5 class (20.83% width)
+  const columnWidth = totalColumns === 5 ? '2.5' : Math.floor(12 / totalColumns);
 
-  return `
+  const columnHtml = `
     <div class="column is-${columnWidth}">
       <div class="card">
         <div class="column-header" style="background: ${color};">
@@ -716,6 +721,9 @@ function renderColumn(status, title, color, totalColumns, index) {
       </div>
     </div>
   `;
+
+  console.log(`[DEBUG] Column ${index} (${title}): class="column is-${columnWidth}", HTML length: ${columnHtml.length}`);
+  return columnHtml;
 }
 
 // Helper function to strip HTML tags and truncate text safely (memory-efficient)
