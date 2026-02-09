@@ -1217,23 +1217,34 @@ function startSession(taskId, projectPath, aiAgentConfig = {}, taskTitle = '', t
 
       prompt += '\nMake sure you are tracking the system/project with git so that the changes are reversible on demand';
 
-      // Special handling for OPENCODE executor - uses "opencode run" syntax
+      // Special handling for OPENCODE executor - send "opencode" first, wait, then send prompt
       if (executor === 'OPENCODE') {
-        // Escape the prompt for shell (OPENCODE needs it in quotes)
-        const safePrompt = prompt
-          .replace(/\\/g, '\\\\')
-          .replace(/"/g, '\\"')
-          .replace(/\$/g, '\\$')
-          .replace(/`/g, '\\`')
-          .replace(/'/g, "\\'");
-
-        // Run: opencode run "prompt"
-        const openCodeCmd = `opencode run "${safePrompt}"`;
+        // Send "opencode" command first
         execSync(
-          `tmux send-keys -t "${sessionName}" "${openCodeCmd}" Enter`,
+          `tmux send-keys -t "${sessionName}" "opencode" Enter`,
           { stdio: 'ignore' }
         );
-        console.log(`[TASK PROMPT] Sent OPENCODE prompt for task ${taskId}`);
+        
+        // Wait 1 second after sending opencode and enter
+        setTimeout(() => {
+          try {
+            // Escape the prompt for shell
+            const safePrompt = prompt
+              .replace(/\\/g, '\\\\')
+              .replace(/"/g, '\\"')
+              .replace(/\$/g, '\\$')
+              .replace(/`/g, '\\`')
+              .replace(/'/g, "\\'");
+
+            // Send the prompt details and hit enter
+            execSync(`tmux send-keys -t "${sessionName}" "${safePrompt}" Enter`, { stdio: 'ignore' });
+            console.log(`[TASK PROMPT] Sent OPENCODE prompt details for task ${taskId}`);
+          } catch (e) {
+            console.error('Failed to send OPENCODE prompt details:', e.message);
+          }
+        }, 1000); // Wait 1 second before sending prompt
+        
+        console.log(`[TASK PROMPT] Sent OPENCODE command for task ${taskId}`);
       } else {
         // Standard handling for other executors
         let cmd = 'claude'; // default
