@@ -20,7 +20,9 @@
 
   <!-- Preload critical resources -->
   <link rel="preload" href="https://cdn.jsdelivr.net/npm/bulma@0.9.4/css/bulma.min.css" as="style">
-  <link rel="preload" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Cascadia+Code:wght@400;500;600&display=swap" as="style">
+  <link rel="preload"
+    href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Cascadia+Code:wght@400;500;600&family=Russo+One&display=swap"
+    as="style">
   <link rel="modulepreload" href="https://esm.sh/xterm@5.3.0">
 
   <!-- Meta tags for browser optimization -->
@@ -33,9 +35,13 @@
   <!-- Quill Rich Text Editor -->
   <link href="https://cdn.quilljs.com/1.3.7/quill.snow.css" rel="stylesheet">
   <link
-    href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Cascadia+Code:wght@400;500;600&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Cascadia+Code:wght@400;500;600&family=Russo+One&display=swap"
     rel="stylesheet" media="print" onload="this.media='all'">
-  <noscript><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Cascadia+Code:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
+  <noscript>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Cascadia+Code:wght@400;500;600&family=Russo+One&display=swap"
+      rel="stylesheet">
+  </noscript>
   <link rel="stylesheet" href="styles.css">
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js" defer></script>
 
@@ -43,11 +49,22 @@
   <style>
     /* CSS containment for better rendering performance */
     /* Note: NOT applied to .column class as it breaks Bulma's flex grid system */
-    .task-card { contain: layout style paint; }
-    .modal { contain: strict; }
+    .task-card {
+      contain: layout style paint;
+    }
+
+    .modal {
+      contain: strict;
+    }
+
     /* Reduce repaints with will-change hints */
-    .task-card.dragging { will-change: transform; }
-    button:active { will-change: transform; }
+    .task-card.dragging {
+      will-change: transform;
+    }
+
+    button:active {
+      will-change: transform;
+    }
   </style>
 </head>
 
@@ -59,7 +76,16 @@
         <span class="icon mr-2" style="font-size: 1.75rem;">
           <i class="bx bx-kanban"></i>
         </span>
-        <span>TRUTHBOARD</span>
+        <div class="logo-container">
+          <div class="box-card">
+            <div class="face front"><span class="logo-line">TRUTH</span><span class="logo-line">BOARD</span></div>
+            <div class="face back"><span class="logo-line">TRUTH</span><span class="logo-line">BOARD</span></div>
+            <div class="face right"><span class="logo-line">TRUTH</span><span class="logo-line">BOARD</span></div>
+            <div class="face left"><span class="logo-line">TRUTH</span><span class="logo-line">BOARD</span></div>
+            <div class="face top"><span class="logo-line">TRUTH</span><span class="logo-line">BOARD</span></div>
+            <div class="face bottom"><span class="logo-line">TRUTH</span><span class="logo-line">BOARD</span></div>
+          </div>
+        </div>
       </a>
 
       <a id="navbarBurger" role="button" class="navbar-burger" aria-label="menu" data-target="navbarMenu">
@@ -137,7 +163,8 @@
   </main>
 
   <!-- Keyboard Shortcut Hint -->
-  <div id="keyboard-shortcut-hint" style="text-align: center; padding: 0.5rem; position: fixed; bottom: 0; left: 0; right: 0; background: rgb(255 255 255 / 30%); border-top: 1px solid rgba(0, 0, 0, 0.1);">
+  <div id="keyboard-shortcut-hint"
+    style="text-align: center; padding: 0.5rem; position: fixed; bottom: 0; left: 0; right: 0; background: rgb(255 255 255 / 30%); border-top: 1px solid rgba(0, 0, 0, 0.1);">
     <span style="font-size: 0.7rem; opacity: 0.5;">
       <kbd>Ctrl+Enter</kbd> Start Next Task
     </span>
@@ -404,7 +431,8 @@
         <!-- Test Cases Section -->
         <div class="field">
           <label class="label">TEST CASES</label>
-          <p class="help is-size-7 mb-2">Define test cases for this task. These can be run automatically when the task is in the Testing column.</p>
+          <p class="help is-size-7 mb-2">Define test cases for this task. These can be run automatically when the task
+            is in the Testing column.</p>
           <div class="buttons">
             <button type="button" class="button is-small" onclick="addTestCase()">
               <span class="icon"><i class="bx bx-plus"></i></span>
@@ -420,7 +448,8 @@
         <!-- Subtasks Section -->
         <div class="field">
           <label class="label">SUBTASKS</label>
-          <p class="help is-size-7 mb-2">Define subtasks for this task. These will be delegated to sub-agents when the session starts.</p>
+          <p class="help is-size-7 mb-2">Define subtasks for this task. These will be delegated to sub-agents when the
+            session starts.</p>
           <div class="buttons">
             <button type="button" class="button is-small" onclick="addSubtask()">
               <span class="icon"><i class="bx bx-plus"></i></span>
@@ -470,11 +499,13 @@
         </div>
         <div class="field">
           <label class="label is-small">Description</label>
-          <textarea class="textarea is-small testcase-description" rows="2" placeholder="What does this test verify?"></textarea>
+          <textarea class="textarea is-small testcase-description" rows="2"
+            placeholder="What does this test verify?"></textarea>
         </div>
         <div class="field">
           <label class="label is-small">Test Command (for automated tests)</label>
-          <input type="text" class="input is-small testcase-command" placeholder="e.g., npm test -- tests/login.test.js">
+          <input type="text" class="input is-small testcase-command"
+            placeholder="e.g., npm test -- tests/login.test.js">
         </div>
         <div class="field">
           <label class="label is-small">Test Steps</label>
@@ -506,7 +537,8 @@
         </div>
         <div class="field">
           <label class="label is-small">Description</label>
-          <textarea class="textarea is-small subtask-description" rows="2" placeholder="What should the sub-agent accomplish?"></textarea>
+          <textarea class="textarea is-small subtask-description" rows="2"
+            placeholder="What should the sub-agent accomplish?"></textarea>
         </div>
         <div class="field">
           <label class="checkbox is-small">
@@ -606,7 +638,8 @@
                 <span>Paste Image</span>
               </button>
             </div>
-            <p class="help is-size-7">Type directly into the terminal. Paste Text sends Ctrl+Shift+V, Paste Image sends Ctrl+V.</p>
+            <p class="help is-size-7">Type directly into the terminal. Paste Text sends Ctrl+Shift+V, Paste Image sends
+              Ctrl+V.</p>
           </div>
         </div>
         <div id="task-detail-content-testcases" style="display: none;">
@@ -644,7 +677,8 @@
           </div>
           <div id="subtasksList" class="subtasks-list">
             <!-- Subtasks will be rendered here -->
-            <p class="help is-size-7 text-muted">No subtasks defined. Edit this task to add subtasks for sub-agent delegation.</p>
+            <p class="help is-size-7 text-muted">No subtasks defined. Edit this task to add subtasks for sub-agent
+              delegation.</p>
           </div>
         </div>
       </section>

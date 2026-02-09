@@ -177,6 +177,12 @@
 
   /* Checkbox accent */
   --checkbox-accent: var(--neo-purple);
+
+  /* Logo colors - Light theme */
+  --logo-bg-1: #ffffff;
+  --logo-bg-2: #a1a4a4;
+  --logo-border: #000000;
+  --logo-text: #000000;
 }
 
 /* Dark Theme */
@@ -249,6 +255,12 @@
 
   /* Checkbox accent */
   --checkbox-accent: var(--neo-purple);
+
+  /* Logo colors - Dark theme */
+  --logo-bg-1: #4a4a4a;
+  --logo-bg-2: #5a5a5a;
+  --logo-border: #9b4dff;
+  --logo-text: #ffffff;
 }
 
 /* Theme Toggle Button */
@@ -301,7 +313,7 @@
   display: block;
 }
 
-* {
+*:not(.face) {
   font-family: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
@@ -2299,4 +2311,234 @@ kbd {
   padding: 0.25rem 0.5rem;
   border-radius: 4px;
   text-transform: uppercase;
+}
+
+
+
+.logo-container {
+  color: white;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  transform-style: preserve-3d;
+  perspective: 1000px;
+  width: 60px;
+  height: 60px;
+}
+.box-card {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 1s ease;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+  will-change: transform;
+}
+.box-card:hover {
+  animation: rotate3d 8s infinite linear;
+}
+.face {
+  position: absolute;
+  width: 60px;
+  height: 60px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  font-family: 'Russo One' !important;
+  font-size: 0.98rem;
+  font-weight: 400;
+  letter-spacing: 0.3px;
+  backface-visibility: visible;
+  background: linear-gradient(145deg, var(--logo-bg-1), var(--logo-bg-2));
+  border: 2px solid var(--logo-border);
+  color: var(--logo-text);
+  transition: all 0.3s ease;
+  overflow: hidden;
+  left: 50%;
+  top: 50%;
+  margin-left: -30px;
+  margin-top: -30px;
+  text-align: center;
+  padding: 0 2px;
+  will-change: transform;
+}
+.logo-line {
+  display: block;
+  line-height: 1.1;
+}
+.face::before {
+  content: "";
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(45deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+  top: -100%;
+  left: -100%;
+  transition: all 0.5s ease;
+  transform: translateZ(20px);
+}
+.face::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, transparent 0%, rgba(255, 255, 255, 0.05) 50%, transparent 100%);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.face:hover::before {
+  top: 100%;
+  left: 100%;
+}
+.face:hover::after {
+  opacity: 1;
+}
+.front {
+  transform: translateZ(30px);
+  border-color: #646cff;
+}
+.back {
+  transform: translateZ(-30px) rotateY(180deg);
+  border-color: #00bcd4;
+}
+.right {
+  transform: translateX(30px) rotateY(90deg);
+  border-color: #4caf50;
+}
+.left {
+  transform: translateX(-30px) rotateY(-90deg);
+  border-color: #ff4081;
+}
+.top {
+  transform: translateY(-30px) rotateX(90deg);
+  border-color: #ffc107;
+}
+.bottom {
+  transform: translateY(30px) rotateX(-90deg);
+  border-color: #9c27b0;
+}
+@keyframes rotate3d {
+  0% {
+    transform: rotateX(0) rotateY(0);
+  }
+  25% {
+    transform: rotateX(90deg) rotateY(90deg);
+  }
+  50% {
+    transform: rotateX(180deg) rotateY(180deg);
+  }
+  75% {
+    transform: rotateX(270deg) rotateY(270deg);
+  }
+  100% {
+    transform: rotateX(360deg) rotateY(360deg);
+  }
+}
+@media (max-width: 768px) {
+  .logo-container {
+    width: 50px;
+    height: 50px;
+  }
+  .face {
+    width: 50px;
+    height: 50px;
+    margin-left: -25px;
+    margin-top: -25px;
+    font-size: 0.45rem;
+  }
+  .front {
+    transform: translateZ(25px);
+  }
+  .back {
+    transform: translateZ(-25px) rotateY(180deg);
+  }
+  .right {
+    transform: translateX(25px) rotateY(90deg);
+  }
+  .left {
+    transform: translateX(-25px) rotateY(-90deg);
+  }
+  .top {
+    transform: translateY(-25px) rotateX(90deg);
+  }
+  .bottom {
+    transform: translateY(25px) rotateX(-90deg);
+  }
+}
+
+/* ============================================
+   PERFORMANCE OPTIMIZATIONS
+   ============================================ */
+
+/* GPU acceleration for animated elements */
+.task-card,
+.modal-card,
+.toast-item,
+.button {
+  /* Hint to browser to create a separate compositing layer */
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+/* Note: .logo-container, .box-card, and .face need 3D transforms for cube animation,
+   so they use will-change instead of translateZ(0) */
+
+/* Reduce paint operations for static elements */
+.navbar,
+.footer,
+.modal-background {
+  will-change: auto;
+}
+
+/* Optimize scrolling performance */
+.section,
+.modal-card-body {
+  contain: layout style paint;
+}
+
+/* Improve text rendering */
+body,
+.button,
+.input,
+.textarea {
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Reduce repaints for drag operations */
+.task-card.dragging {
+  contain: layout style paint;
+}
+
+/* Optimize modal transitions */
+.modal {
+  contain: strict;
+}
+
+/* Image optimization */
+img {
+  image-rendering: auto;
+}
+
+/* Prevent layout thrashing for frequent updates */
+#boardView {
+  content-visibility: auto;
+}
+
+/* Optimize file browser rendering */
+#monacoFilesList {
+  contain: layout style;
+  content-visibility: auto;
+}
+
+/* Reduce GPU memory usage for inactive animations */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

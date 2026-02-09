@@ -13,6 +13,13 @@ const pty = require('node-pty');
 const crypto = require('crypto');
 const util = require('util');
 
+// Import SQLite database module
+const db = require('./database');
+
+// Import security middleware
+const security = require('./middleware/security');
+const validation = require('./middleware/validation');
+
 const app = express();
 const server = http.createServer(app);
 const wss = new WebSocket.Server({ server });
@@ -21,6 +28,7 @@ const PORT = 3000;
 const HOST = '0.0.0.0';
 const DATA_DIR = path.join(__dirname, 'data');
 const BOARDS_FILE = path.join(DATA_DIR, 'boards.json');
+const DB_FILE = path.join(DATA_DIR, 'truthboard.db');
 const LOGS_DIR = path.join(DATA_DIR, 'logs');
 const ATTACHMENTS_DIR = path.join(DATA_DIR, 'attachments');
 
@@ -35,6 +43,21 @@ if (!fsSync.existsSync(LOGS_DIR)) {
 // Ensure attachments directory exists
 if (!fsSync.existsSync(ATTACHMENTS_DIR)) {
   fsSync.mkdirSync(ATTACHMENTS_DIR, { recursive: true });
+}
+
+// ============================================
+// Database Initialization (must be before other code that uses it)
+// ============================================
+
+async function initServerDatabase() {
+  console.log('[DATABASE] Initializing SQLite database...');
+  await db.initDatabase();
+  const migrated = db.migrateFromJSON();
+  if (migrated) {
+    console.log('[DATABASE] Migration from JSON completed successfully');
+  } else {
+    console.log('[DATABASE] Database ready');
+  }
 }
 
 // ============================================
@@ -159,6 +182,9 @@ function isValidPath(targetPath, basePath = null) {
 // Middleware
 app.use(cors());
 
+// Content Security Policy for security
+app.use(security.contentSecurityPolicy);
+
 // Compression middleware for response size reduction (production optimization)
 app.use(compression({
   filter: (req, res) => {
@@ -171,21 +197,20 @@ app.use(compression({
   threshold: 1024 // Only compress responses larger than 1KB
 }));
 
-// Rate limiting for API routes (security optimization)
-const apiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 1000, // Limit each IP to 1000 requests per windowMs
-  message: { error: 'Too many requests from this IP, please try again later' },
-  standardHeaders: true,
-  legacyHeaders: false,
-  // Skip rate limiting for WebSocket upgrade requests
-  skip: (req) => req.headers.upgrade?.toLowerCase() === 'websocket'
-});
-
-// Apply rate limiting to API routes only
+// Rate limiting for API routes (security optimization) - using our new security middleware
+const apiLimiter = security.rateLimiters.reads;
 app.use('/api/', apiLimiter);
 
-app.use(bodyParser.json({ limit: '10mb' })); // Add size limit for security
+// Apply stricter rate limits for session operations
+app.use('/api/sessions', security.rateLimiters.sessions);
+app.use('/api/files', security.rateLimiters.files);
+
+// Body parsing with size limit
+app.use(bodyParser.json({ limit: '10mb' }));
+
+// Sanitize request body to prevent XSS (except for HTML fields)
+app.use(security.sanitizeBody);
+
 app.use(express.static('public', {
   maxAge: '1h', // Cache static files for 1 hour
   etag: true,
@@ -236,24 +261,10 @@ function loadBoards() {
   }
 
   try {
-    const content = fsSync.readFileSync(BOARDS_FILE, 'utf-8');
-    const data = JSON.parse(content);
+    // Load from SQLite database
+    const boards = db.loadBoards();
 
-    // Migrate: Handle old array format to new object format
-    let boards, activeBoard = null;
-    let needsMigration = false;
-    if (Array.isArray(data)) {
-      // Old format: array of boards
-      boards = data;
-      activeBoard = null;
-      needsMigration = true;
-    } else {
-      // New format: object with boards and activeBoard
-      boards = data.boards || [];
-      activeBoard = data.activeBoard || null;
-    }
-
-    // Add session status to each task and migrate aiAgent if missing
+    // Add session status to each task
     boards.forEach(board => {
       board.projects.forEach(project => {
         project.tasks.forEach(task => {
@@ -279,37 +290,22 @@ function loadBoards() {
             }
           }
 
-          // Migrate: add aiAgent if missing
+          // Ensure aiAgent exists
           if (!task.aiAgent) {
             task.aiAgent = { ...DEFAULT_AI_CONFIG };
           }
 
-          // Migrate: add testCases if missing
+          // Ensure testCases exists
           if (!task.testCases) {
             task.testCases = [];
           }
 
-          // Migrate: add subtasks if missing
+          // Ensure subtasks exists
           if (!task.subtasks) {
             task.subtasks = [];
           }
         });
       });
-
-      // Migrate columns from old string format to new object format
-      if (board.columns && board.columns.length > 0 && typeof board.columns[0] === 'string') {
-        const defaultColors = {
-          'todo': 'antiquewhite',
-          'inprogress': 'aqua',
-          'review': 'lightyellow',
-          'done': 'darkseagreen'
-        };
-        board.columns = board.columns.map(colId => ({
-          id: colId,
-          name: colId.charAt(0).toUpperCase() + colId.slice(1).replace(/([A-Z])/g, ' $1'),
-          color: defaultColors[colId] || 'lightgray'
-        }));
-      }
 
       // Ensure columns exist on all boards
       if (!board.columns || board.columns.length === 0) {
@@ -321,48 +317,163 @@ function loadBoards() {
       }
     });
 
-    // If migration was needed, save in new format with all modifications
-    if (needsMigration) {
-      saveBoardsInNewFormat(boards, activeBoard);
-    }
-
     // Update cache
     boardsCache = boards;
     boardsCacheTime = Date.now();
 
     return boards;
   } catch (e) {
+    console.error('[DATABASE] Error loading boards:', e);
     return [];
   }
 }
 
-// Save boards in new format with activeBoard
-function saveBoardsInNewFormat(boards, activeBoard) {
-  const data = { boards, activeBoard };
-  fsSync.writeFileSync(BOARDS_FILE, JSON.stringify(data, null, 2));
-  // Invalidate cache after save
-  invalidateCache();
-}
-
-// Get current activeBoard from storage
+// Get current activeBoard from database
 function getActiveBoard() {
   try {
-    const content = fsSync.readFileSync(BOARDS_FILE, 'utf-8');
-    const data = JSON.parse(content);
-    // Handle both old array format and new object format
-    if (Array.isArray(data)) {
-      return null;
-    }
-    return data.activeBoard || null;
+    return db.getActiveBoard();
   } catch (e) {
+    console.error('[DATABASE] Error getting active board:', e);
     return null;
   }
 }
 
+// Save boards to database (ensures all data is persisted)
 function saveBoards(boards) {
-  // Read current activeBoard and preserve it
-  const activeBoard = getActiveBoard();
-  saveBoardsInNewFormat(boards, activeBoard);
+  try {
+    const activeBoard = getActiveBoard();
+
+    // Save each board to the database
+    for (const board of boards) {
+      const existingBoard = db.getBoardById(board.id);
+
+      if (!existingBoard) {
+        // Create new board
+        db.createBoard({
+          id: board.id,
+          name: board.name,
+          description: board.description || '',
+          createdAt: board.created_at || board.createdAt
+        });
+      } else {
+        // Update existing board (only if changed)
+        if (existingBoard.name !== board.name ||
+            existingBoard.description !== (board.description || '')) {
+          db.updateBoard(board.id, {
+            name: board.name,
+            description: board.description || ''
+          });
+        }
+      }
+
+      // Update columns
+      if (board.columns) {
+        db.updateBoardColumns(board.id, board.columns);
+      }
+
+      // Save projects
+      if (board.projects) {
+        for (const project of board.projects) {
+          const existingProject = db.getBoardProjects(board.id)
+            .find(p => p.id === project.id);
+
+          if (!existingProject) {
+            // Create new project
+            db.createProject({
+              id: project.id,
+              board_id: board.id,
+              name: project.name,
+              path: project.path,
+              createdAt: project.created_at || project.createdAt
+            });
+          } else {
+            // Update existing project if changed
+            if (existingProject.name !== project.name ||
+                existingProject.path !== project.path) {
+              db.updateProject(project.id, {
+                name: project.name,
+                path: project.path
+              });
+            }
+          }
+
+          // Save tasks
+          if (project.tasks) {
+            for (const task of project.tasks) {
+              const existingTask = db.getProjectTasks(project.id)
+                .find(t => t.id === task.id);
+
+              if (!existingTask) {
+                // Create new task
+                db.createTask({
+                  id: task.id,
+                  boardId: board.id,
+                  projectId: project.id,
+                  title: task.title,
+                  description: task.description || '',
+                  status: task.status,
+                  sessionRunning: task.session_running || task.sessionRunning,
+                  aiAgent: task.ai_agent || task.aiAgent,
+                  attachments: task.attachments || [],
+                  priority: task.priority || '',
+                  testCases: task.test_cases || task.testCases,
+                  subtasks: task.subtasks || task.subtasks,
+                  createdAt: task.created_at || task.createdAt
+                });
+
+                // Save session info if exists
+                if (task.sessionInfo) {
+                  db.updateTaskSessionInfo(task.id, task.sessionInfo);
+                }
+              } else {
+                // Update existing task if changed
+                const updateData = {};
+                if (existingTask.title !== task.title) updateData.title = task.title;
+                if (existingTask.description !== (task.description || '')) updateData.description = task.description || '';
+                if (existingTask.status !== task.status) updateData.status = task.status;
+                if ((existingTask.session_running || false) !== (task.session_running || task.sessionRunning || false)) {
+                  updateData.sessionRunning = task.session_running || task.sessionRunning || false;
+                }
+                if (existingTask.priority !== (task.priority || '')) updateData.priority = task.priority || '';
+                if (JSON.stringify(existingTask.ai_agent || {}) !== JSON.stringify(task.ai_agent || {})) {
+                  updateData.aiAgent = task.ai_agent || task.aiAgent;
+                }
+                if (JSON.stringify(existingTask.attachments || []) !== JSON.stringify(task.attachments || [])) {
+                  updateData.attachments = task.attachments || task.attachments;
+                }
+                if (JSON.stringify(existingTask.test_cases || []) !== JSON.stringify(task.testCases || [])) {
+                  updateData.testCases = task.testCases || task.testCases;
+                }
+                if (JSON.stringify(existingTask.subtasks || []) !== JSON.stringify(task.subtasks || [])) {
+                  updateData.subtasks = task.subtasks || task.subtasks;
+                }
+
+                if (Object.keys(updateData).length > 0) {
+                  db.updateTask(task.id, updateData);
+                }
+
+                // Update session info if exists
+                if (task.sessionInfo) {
+                  db.updateTaskSessionInfo(task.id, task.sessionInfo);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Set active board
+    if (activeBoard) {
+      db.setActiveBoard(activeBoard);
+    }
+
+    // Invalidate cache after save
+    invalidateCache();
+
+  } catch (e) {
+    console.error('[DATABASE] Error saving boards:', e);
+  }
 }
 
 // ============================================
@@ -405,14 +516,12 @@ function createTmuxPty(taskId) {
 }
 
 wss.on('connection', (ws, req) => {
-  const url = new URL(req.url, `http://${req.headers.host}`);
-  const taskId = url.searchParams.get('taskId');
-
-  if (!taskId) {
-    ws.close();
+  // Authenticate WebSocket connection
+  if (!security.authenticateWebSocket(ws, req)) {
     return;
   }
 
+  const taskId = ws.taskId;
   console.log(`Terminal client connected for task: ${taskId}`);
 
   const sessionName = `truthB-${taskId}`;
@@ -426,7 +535,7 @@ wss.on('connection', (ws, req) => {
       type: 'error',
       data: 'Session is not running. Start the session first to view the terminal.'
     }));
-    ws.close();
+    ws.close(4003, 'Session not running');
     return;
   }
 
@@ -539,8 +648,9 @@ app.post('/api/boards/active', (req, res) => {
     return res.status(404).json({ error: 'Board not found' });
   }
 
-  // Save with new activeBoard
-  saveBoardsInNewFormat(boards, boardId);
+  // Save boards to database and set active board
+  db.setActiveBoard(boardId);
+  saveBoards(boards);
 
   res.json({ success: true, activeBoard: boardId });
 });
@@ -613,9 +723,13 @@ app.delete('/api/boards/:id', (req, res) => {
   if (activeBoard === id) {
     // Clear active board or set to first available board
     activeBoard = boards.length > 0 ? boards[0].id : null;
+    db.setActiveBoard(activeBoard);
   }
 
-  saveBoardsInNewFormat(boards, activeBoard);
+  // Delete the board from database (this cascades to projects/tasks)
+  db.deleteBoard(id);
+
+  saveBoards(boards);
 
   res.json({ success: true });
 });
@@ -714,13 +828,9 @@ app.delete('/api/boards/:boardId/projects/:projectId', (req, res) => {
 // API Routes - Tasks
 // ============================================
 
-app.post('/api/boards/:boardId/projects/:projectId/tasks', (req, res) => {
+app.post('/api/boards/:boardId/projects/:projectId/tasks', validation.validateTask, (req, res) => {
   const { boardId, projectId } = req.params;
-  const { title, description, attachments } = req.body;
-
-  if (!title) {
-    return res.status(400).json({ error: 'Title is required' });
-  }
+  const { title, description, attachments, aiAgent, priority, testCases, subtasks } = req.body;
 
   const boards = loadBoards();
   const board = boards.find(b => b.id === boardId);
@@ -734,8 +844,19 @@ app.post('/api/boards/:boardId/projects/:projectId/tasks', (req, res) => {
     return res.status(404).json({ error: 'Project not found' });
   }
 
+  // Validate AI agent config
+  const validatedAIAgent = aiAgent || { autoStart: true, executor: 'CLAUDE_CODE', shellOnly: false };
+  if (!validation.isValidAIExecutor(validatedAIAgent.executor)) {
+    return res.status(400).json({ error: 'Invalid AI executor' });
+  }
+
+  // Validate priority
+  if (priority && !validation.isValidPriority(priority)) {
+    return res.status(400).json({ error: 'Invalid priority value' });
+  }
+
   const newTask = {
-    id: `task-${Date.now()}`,
+    id: `task-${crypto.randomBytes(16).toString('hex')}`,
     title,
     description: description || '',
     status: board.columns && board.columns.length > 0 ? board.columns[0].id : 'todo',
@@ -743,13 +864,13 @@ app.post('/api/boards/:boardId/projects/:projectId/tasks', (req, res) => {
     projectName: project.name,
     projectPath: project.path,
     sessionRunning: false,
-    aiAgent: req.body.aiAgent || { autoStart: true, executor: 'CLAUDE_CODE', shellOnly: false },
-    attachments: attachments || [], // File and folder attachments
-    priority: req.body.priority || null,
-    testCases: req.body.testCases || [], // Test cases
-    subtasks: req.body.subtasks || [], // Subtasks for sub-agent delegation
+    aiAgent: validatedAIAgent,
+    attachments: attachments || [],
+    priority: priority || null,
+    testCases: testCases || [],
+    subtasks: subtasks || [],
     sessionInfo: {
-      sessionName: `truthB-task-${Date.now()}`,
+      sessionName: `truthB-${crypto.randomBytes(16).toString('hex')}`,
       sessionStartedAt: null,
       sessionPid: null,
       sessionMode: 'tmux',
@@ -1531,8 +1652,12 @@ function monitorSessions() {
   }
 }
 
-// Run monitor every 1 second
-setInterval(monitorSessions, 1000);
+// Run monitor every 1 second (save interval reference for cleanup)
+const MONITOR_INTERVAL = setInterval(monitorSessions, 1000);
+
+// ============================================
+// Terminal & Editor Integration
+// ============================================
 
 app.get('/api/sessions/status-all', (req, res) => {
   const result = {};
@@ -2237,6 +2362,53 @@ app.get('/api/system/info', (req, res) => {
   });
 });
 
+// ============================================
+// Database Management Endpoints
+// ============================================
+
+// List all database backups
+app.get('/api/database/backups', (req, res) => {
+  try {
+    const backups = db.listBackups();
+    res.json({ backups });
+  } catch (e) {
+    console.error('[DATABASE] Failed to list backups:', e);
+    res.status(500).json({ error: 'Failed to list backups' });
+  }
+});
+
+// Create a manual database backup
+app.post('/api/database/backup', async (req, res) => {
+  try {
+    const backupFile = await db.createBackup('manual');
+    res.json({ success: true, backupFile });
+  } catch (e) {
+    console.error('[DATABASE] Backup failed:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Restore database from backup
+app.post('/api/database/restore', async (req, res) => {
+  const { backupFile } = req.body;
+
+  if (!backupFile) {
+    return res.status(400).json({ error: 'Backup file path is required' });
+  }
+
+  try {
+    await db.restoreFromBackup(backupFile);
+
+    // Reload boards after restore
+    loadBoards();
+
+    res.json({ success: true, message: 'Database restored successfully' });
+  } catch (e) {
+    console.error('[DATABASE] Restore failed:', e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // Validate folder path exists and get absolute path
 app.get('/api/folder/validate', (req, res) => {
   const { path: targetPath } = req.query;
@@ -2314,8 +2486,8 @@ app.get('/api/folder/list', (req, res) => {
 // File Operations for Monaco Editor
 // ============================================
 
-app.get('/api/files/read', (req, res) => {
-  const { path: filePath } = req.query;
+app.get('/api/files/read', security.validateFilePath, (req, res) => {
+  const filePath = req.validatedPath || req.query.path;
 
   console.log('[READ] Request path:', filePath);
   console.log('[READ] Path exists:', fsSync.existsSync(filePath));
@@ -2343,11 +2515,18 @@ app.get('/api/files/read', (req, res) => {
   }
 });
 
-app.post('/api/files/write', (req, res) => {
-  const { path: filePath, content } = req.body;
+app.post('/api/files/write', security.validateFilePath, (req, res) => {
+  const filePath = req.validatedPath || req.body.path;
+  const { content } = req.body;
 
   if (!filePath || content === undefined) {
     return res.status(400).json({ error: 'Path and content are required' });
+  }
+
+  // Validate content size to prevent memory issues
+  const maxContentSize = 10 * 1024 * 1024; // 10MB limit
+  if (content && content.length > maxContentSize) {
+    return res.status(413).json({ error: 'File content too large (max 10MB)' });
   }
 
   try {
@@ -2358,7 +2537,7 @@ app.post('/api/files/write', (req, res) => {
   }
 });
 
-app.get('/api/files/list', (req, res) => {
+app.get('/api/files/list', security.validateFilePath, (req, res) => {
   const { path: dirPath, recursive = 'true' } = req.query;
 
   if (!dirPath) {
@@ -2655,9 +2834,6 @@ app.get('/api/boards/:id', (req, res) => {
   res.json(board);
 });
 
-// Restore live servers state on startup
-restoreLiveServers();
-
 // ============================================
 // Graceful Shutdown Handling
 // ============================================
@@ -2665,11 +2841,19 @@ restoreLiveServers();
 const shutdownTimeout = 10000; // 10 seconds to complete graceful shutdown
 let isShuttingDown = false;
 
+// Store timeout reference for cleanup
+let forceShutdownTimeout = null;
+
 function gracefulShutdown(signal) {
   if (isShuttingDown) return;
   isShuttingDown = true;
 
   console.log(`\n${signal} received. Starting graceful shutdown...`);
+
+  // Clear monitor interval
+  if (MONITOR_INTERVAL) {
+    clearInterval(MONITOR_INTERVAL);
+  }
 
   // Stop accepting new connections
   server.close(() => {
@@ -2695,7 +2879,7 @@ function gracefulShutdown(signal) {
   });
 
   // Force shutdown after timeout
-  setTimeout(() => {
+  forceShutdownTimeout = setTimeout(() => {
     console.error('Forced shutdown after timeout');
     process.exit(1);
   }, shutdownTimeout);
@@ -2718,9 +2902,20 @@ process.on('unhandledRejection', (reason, promise) => {
 });
 
 // Start server
-server.listen(PORT, HOST, () => {
-  console.log(`\n🚀 TruthBoard v2 server running on http://${HOST}:${PORT}`);
-  console.log(`📁 Data: ${BOARDS_FILE}`);
-  console.log(`🖥️  Terminal WebSocket: ws://${HOST}:${PORT}/terminal?taskId=<task-id>`);
-  console.log(`⚡ Production optimizations enabled\n`);
-});
+async function startServer() {
+  // Initialize database first
+  await initServerDatabase();
+
+  // Then restore live servers (which depends on database)
+  restoreLiveServers();
+
+  // Start listening
+  server.listen(PORT, HOST, () => {
+    console.log(`\n🚀 TruthBoard v2 server running on http://${HOST}:${PORT}`);
+    console.log(`📁 Data: ${DB_FILE} (SQLite)`);
+    console.log(`🖥️  Terminal WebSocket: ws://${HOST}:${PORT}/terminal?taskId=<task-id>`);
+    console.log(`⚡ Production optimizations enabled\n`);
+  });
+}
+
+startServer();

@@ -4,16 +4,73 @@
 // Debug mode - set to false to reduce console output
 const DEBUG = false;
 
+// Memory leak tracking - keep track of all timers and listeners for cleanup
+const memoryTracker = {
+  timers: new Set(),
+  intervals: new Set(),
+  eventListeners: [], // { element, event, handler, options }
+  resizeHandlers: new Set(),
+
+  addTimer(timerId) {
+    if (timerId) this.timers.add(timerId);
+    return timerId;
+  },
+
+  addInterval(intervalId) {
+    if (intervalId) this.intervals.add(intervalId);
+    return intervalId;
+  },
+
+  addEventListener(element, event, handler, options = null) {
+    if (element && event && handler) {
+      element.addEventListener(event, handler, options);
+      this.eventListeners.push({ element, event, handler, options });
+    }
+  },
+
+  addResizeHandler(handler) {
+    if (handler) this.resizeHandlers.add(handler);
+  },
+
+  cleanup() {
+    // Clear all timers
+    this.timers.forEach(id => clearTimeout(id));
+    this.timers.clear();
+
+    // Clear all intervals
+    this.intervals.forEach(id => clearInterval(id));
+    this.intervals.clear();
+
+    // Remove all event listeners
+    this.eventListeners.forEach(({ element, event, handler, options }) => {
+      try {
+        element.removeEventListener(event, handler, options);
+      } catch (e) {
+        // Element might be gone
+      }
+    });
+    this.eventListeners = [];
+
+    // Clear resize handlers set
+    this.resizeHandlers.clear();
+  }
+};
+
 // DOM element cache for frequently accessed elements (performance optimization)
 const domCache = {
   _cache: {},
   _fragments: {}, // Cache for DocumentFragments
+  _maxCacheSize: 100, // Limit cache size to prevent memory bloat
 
   get: function (id) {
     if (!this._cache[id]) {
       const el = document.getElementById(id);
-      // Only cache if element exists (prevent memory bloat)
+      // Only cache if element exists and cache isn't full
       if (el) {
+        // Prune cache if it's getting too large
+        if (Object.keys(this._cache).length >= this._maxCacheSize) {
+          this.prune();
+        }
         this._cache[id] = el;
       }
     }
@@ -40,12 +97,15 @@ const domCache = {
 
   // Clean up stale cache entries (elements no longer in DOM)
   prune: function () {
+    let pruned = 0;
     for (const id in this._cache) {
       const el = this._cache[id];
       if (el && !document.body.contains(el)) {
         delete this._cache[id];
+        pruned++;
       }
     }
+    return pruned;
   }
 };
 
@@ -276,6 +336,20 @@ function openModal(id) {
 function closeModal(id) {
   const modal = document.getElementById(id);
   if (modal) modal.classList.remove('is-active');
+
+  // Clean up columns modal sortable when closing columns modal
+  if (id === 'modal-columns') {
+    const columnsList = document.getElementById('columnsList');
+    if (columnsList && columnsList._sortable) {
+      try {
+        columnsList._sortable.destroy();
+        columnsList._sortable = null;
+        debugLog('[CLEANUP] Columns modal sortable destroyed');
+      } catch (e) {
+        debugError('[CLEANUP] Error destroying columns sortable:', e);
+      }
+    }
+  }
 
   // Clean up live server polling when closing Monaco modal
   if (id === 'modal-monaco' || id === 'monaco') {
@@ -2248,8 +2322,8 @@ function startTaskDetailPolling() {
     clearInterval(state.taskDetail.updateInterval);
   }
 
-  // Poll every 1 minute (60000ms) for task updates
-  state.taskDetail.updateInterval = setInterval(async () => {
+  // Poll every 1 minute (60000ms) for task updates - tracked by memoryTracker
+  state.taskDetail.updateInterval = memoryTracker.addInterval(setInterval(async () => {
     if (state.taskDetail.taskId && state.taskDetail.activeTab === 'details') {
       try {
         // Reload the board to get updated task status
@@ -2278,7 +2352,7 @@ function startTaskDetailPolling() {
         debugError('Polling error:', err);
       }
     }
-  }, 60000); // 1 minute
+  }, 60000)); // 1 minute
 }
 
 // Helper function to upload base64 images in HTML and replace with server URLs
@@ -2893,30 +2967,37 @@ async function loadMonaco() {
   // If currently loading, wait for it to complete
   if (state.monaco.loading) {
     debugLog('[MONACO] Already loading, waiting...');
-    return new Promise((resolve) => {
-      const checkInterval = setInterval(() => {
-        if (state.monaco.loaded && window.monaco) {
+    return new Promise((resolve, reject) => {
+      let checkInterval = null;
+      let timeoutId = null;
+
+      const cleanup = () => {
+        if (checkInterval) {
           clearInterval(checkInterval);
+          checkInterval = null;
+        }
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+          timeoutId = null;
+        }
+      };
+
+      checkInterval = setInterval(() => {
+        if (state.monaco.loaded && window.monaco) {
+          cleanup();
           resolve();
         }
       }, 50);
 
       // Add timeout to prevent memory leak if loading never completes
-      const timeoutId = setTimeout(() => {
-        clearInterval(checkInterval);
+      timeoutId = setTimeout(() => {
+        cleanup();
         if (!state.monaco.loaded) {
           debugError('[MONACO] Loading timeout - forcing resolve');
           state.monaco.loading = false;
           resolve();
         }
       }, 30000); // 30 second timeout
-
-      // Clean up timeout if resolved early
-      const originalResolve = resolve;
-      resolve = function() {
-        clearTimeout(timeoutId);
-        originalResolve();
-      };
     });
   }
 
@@ -3475,8 +3556,8 @@ function startLiveServerPolling() {
   // Check immediately
   checkLiveServerStatus();
 
-  // Set up polling every 5 seconds
-  state.monaco.liveServerInterval = setInterval(checkLiveServerStatus, 5000);
+  // Set up polling every 5 seconds - tracked by memoryTracker
+  state.monaco.liveServerInterval = memoryTracker.addInterval(setInterval(checkLiveServerStatus, 5000));
 }
 
 function stopLiveServerPolling() {
@@ -3924,13 +4005,14 @@ function attachEventListeners() {
   }
 
   // Listen for localStorage changes (for multi-tab sync)
-  window.addEventListener('storage', (e) => {
+  const storageHandler = (e) => {
     if (e.key === THEME_STORAGE_KEY && e.newValue) {
       const newTheme = e.newValue === THEMES.DARK ? THEMES.DARK : THEMES.LIGHT;
       applyTheme(newTheme);
       debugLog(`Theme synced from localStorage: ${newTheme}`);
     }
-  });
+  };
+  memoryTracker.addEventListener(window, 'storage', storageHandler);
 }
 
 function attachTaskButtonListeners() {
@@ -4099,8 +4181,8 @@ function initQuillEditor() {
       }
     });
 
-    // Handle paste events to upload images - prevent default base64 insertion
-    state.quill.editor.root.addEventListener('paste', async (e) => {
+    // Track Quill event handlers for cleanup
+    const pasteHandler = async (e) => {
       const items = (e.clipboardData || e.originalEvent?.clipboardData)?.items;
       if (!items) return;
 
@@ -4158,10 +4240,9 @@ function initQuillEditor() {
           reader.readAsDataURL(file);
         }
       }
-    }, { capture: true });
+    };
 
-    // Handle drag and drop of images
-    state.quill.editor.root.addEventListener('drop', async (e) => {
+    const dropHandler = async (e) => {
       e.preventDefault();
       e.stopPropagation();
 
@@ -4201,31 +4282,28 @@ function initQuillEditor() {
         };
         reader.readAsDataURL(file);
       }
-    }, { capture: true });
+    };
+
+    // Add event listeners and track them for cleanup
+    state.quill.editor.root.addEventListener('paste', pasteHandler, { capture: true });
+    state.quill.editor.root.addEventListener('drop', dropHandler, { capture: true });
+
+    // Store handlers for cleanup
+    state.quill.pasteHandler = pasteHandler;
+    state.quill.dropHandler = dropHandler;
 
     debugLog('Quill editor initialized');
   }
 }
 
 // Page unload cleanup - free all resources (consolidated cleanup function)
-window.addEventListener('beforeunload', () => {
+const beforeUnloadHandler = () => {
   debugLog('Page unloading - cleaning up resources');
 
-  // Stop all intervals
-  if (state.sessionPollInterval) {
-    clearInterval(state.sessionPollInterval);
-    state.sessionPollInterval = null;
-  }
+  // Use memory tracker to clean up all tracked resources
+  memoryTracker.cleanup();
 
-  if (state.taskDetail.updateInterval) {
-    clearInterval(state.taskDetail.updateInterval);
-    state.taskDetail.updateInterval = null;
-  }
-
-  if (state.monaco.liveServerInterval) {
-    clearInterval(state.monaco.liveServerInterval);
-    state.monaco.liveServerInterval = null;
-  }
+  // Additional cleanup for things not tracked by memoryTracker
 
   // Close WebSocket connections
   if (state.xterm.ws) {
@@ -4251,17 +4329,78 @@ window.addEventListener('beforeunload', () => {
   if (state.monaco.editor) {
     try {
       state.monaco.editor.dispose();
+      // Clear the Monaco global to free even more memory
+      if (window.monaco && window.monaco.editor) {
+        delete window.monaco;
+      }
     } catch (e) {
       // Ignore disposal errors
     }
     state.monaco.editor = null;
   }
 
+  // Clean up Quill editor event listeners
+  if (state.quill.editor && state.quill.editor.root) {
+    if (state.quill.pasteHandler) {
+      state.quill.editor.root.removeEventListener('paste', state.quill.pasteHandler, { capture: true });
+    }
+    if (state.quill.dropHandler) {
+      state.quill.editor.root.removeEventListener('drop', state.quill.dropHandler, { capture: true });
+    }
+    state.quill.pasteHandler = null;
+    state.quill.dropHandler = null;
+  }
+
+  // Clear all Sortable instances
+  try {
+    // Board column Sortable instances
+    if (state.currentBoard && state.currentBoard.columns) {
+      state.currentBoard.columns.forEach(col => {
+        const el = document.getElementById(col.id);
+        if (el && el._sortable) {
+          el._sortable.destroy();
+          el._sortable = null;
+        }
+      });
+    }
+
+    // Columns modal Sortable instance
+    const columnsList = document.getElementById('columnsList');
+    if (columnsList && columnsList._sortable) {
+      columnsList._sortable.destroy();
+      columnsList._sortable = null;
+    }
+  } catch (e) {
+    // Ignore errors during Sortable cleanup
+  }
+
   // Clear DOM cache
   domCache.clear();
 
+  // Clear API cache
+  if (API._cache) {
+    API._cache.clear();
+  }
+
+  // Cancel any pending API requests
+  if (API._pendingRequests) {
+    API._pendingRequests.clear();
+  }
+
+  // Close audio context
+  if (audioContext) {
+    try {
+      audioContext.close();
+    } catch (e) {
+      // Ignore errors
+    }
+    audioContext = null;
+  }
+
   debugLog('Resource cleanup complete');
-});
+};
+
+memoryTracker.addEventListener(window, 'beforeunload', beforeUnloadHandler);
 
 // Start when DOM and API are ready
 function waitForDependencies() {
@@ -4272,9 +4411,19 @@ function waitForDependencies() {
       init();
     }
   } else {
-    setTimeout(waitForDependencies, 10);
+    // Use memory tracker to track this timeout
+    memoryTracker.addTimer(setTimeout(waitForDependencies, 10));
   }
 }
+
+// Start with a timeout to prevent infinite waiting
+const initTimeout = memoryTracker.addTimer(setTimeout(() => {
+  if (typeof API === 'undefined') {
+    console.error('API failed to load after timeout');
+    // Try to init anyway
+    init();
+  }
+}, 10000)); // 10 second timeout
 
 waitForDependencies();
 
@@ -4630,10 +4779,10 @@ document.addEventListener('keydown', async (e) => {
 
 // Store interval reference for cleanup
 // Optimized: Increased from 1000ms to 5000ms to reduce CPU usage
-state.sessionPollInterval = setInterval(pollSessionStatuses, 5000);
+state.sessionPollInterval = memoryTracker.addInterval(setInterval(pollSessionStatuses, 5000));
 
 // Clean up intervals on visibility change (when tab is hidden)
-document.addEventListener('visibilitychange', () => {
+const visibilityChangeHandler = () => {
   if (document.hidden) {
     // Page is hidden, pause polling to save resources
     if (state.sessionPollInterval) {
@@ -4647,12 +4796,64 @@ document.addEventListener('visibilitychange', () => {
   } else {
     // Page is visible again, resume polling
     if (!state.sessionPollInterval) {
-      state.sessionPollInterval = setInterval(pollSessionStatuses, 5000);
+      state.sessionPollInterval = memoryTracker.addInterval(setInterval(pollSessionStatuses, 5000));
     }
     if (state.monaco.liveServerRunning && !state.monaco.liveServerInterval) {
-      state.monaco.liveServerInterval = setInterval(checkLiveServerStatus, 5000);
+      state.monaco.liveServerInterval = memoryTracker.addInterval(setInterval(checkLiveServerStatus, 5000));
     }
     // Memory cleanup: Prune stale DOM cache entries
-    domCache.prune();
+    const pruned = domCache.prune();
+    debugLog(`Pruned ${pruned} stale DOM cache entries`);
   }
-});
+};
+
+memoryTracker.addEventListener(document, 'visibilitychange', visibilityChangeHandler);
+
+// ============================================
+// Memory Optimization: Periodic Garbage Collection
+// ============================================
+
+// Force garbage collection hint for browsers that support it
+function forceGC() {
+  if (window.gc) {
+    window.gc();
+    debugLog('Forced garbage collection');
+  }
+}
+
+// Periodic memory cleanup - runs every 5 minutes
+function schedulePeriodicCleanup() {
+  // Only run when tab is visible
+  if (document.hidden) return;
+
+  // Prune DOM cache
+  const pruned = domCache.prune();
+  debugLog(`[PERIODIC CLEANUP] Pruned ${pruned} stale DOM cache entries`);
+
+  // Check memory usage if available
+  if (performance.memory) {
+    const usedMB = (performance.memory.usedJSHeapSize / 1048576).toFixed(2);
+    const totalMB = (performance.memory.totalJSHeapSize / 1048576).toFixed(2);
+    const limitMB = (performance.memory.jsHeapSizeLimit / 1048576).toFixed(2);
+    debugLog(`[MEMORY] Used: ${usedMB}MB / Total: ${totalMB}MB / Limit: ${limitMB}MB`);
+
+    // If memory usage is high (>80%), suggest GC
+    const usagePercent = (performance.memory.usedJSHeapSize / performance.memory.jsHeapSizeLimit) * 100;
+    if (usagePercent > 80) {
+      forceGC();
+    }
+  }
+
+  // Clean up any detached DOM elements that might still be referenced
+  const detachedElements = document.querySelectorAll('.modal:not(.is-active) .modal-card');
+  if (detachedElements.length > 0) {
+    debugLog(`[PERIODIC CLEANUP] Found ${detachedElements.length} inactive modals`);
+  }
+}
+
+// Schedule periodic cleanup every 5 minutes
+const PERIODIC_CLEANUP_INTERVAL = 5 * 60 * 1000; // 5 minutes
+const periodicCleanupInterval = memoryTracker.addInterval(setInterval(schedulePeriodicCleanup, PERIODIC_CLEANUP_INTERVAL));
+
+// Initial cleanup after 30 seconds
+memoryTracker.addTimer(setTimeout(schedulePeriodicCleanup, 30000));
