@@ -184,7 +184,22 @@ function loadBoards() {
 
   try {
     const content = fsSync.readFileSync(BOARDS_FILE, 'utf-8');
-    const boards = JSON.parse(content);
+    const data = JSON.parse(content);
+
+    // Migrate: Handle old array format to new object format
+    let boards, activeBoard = null;
+    if (Array.isArray(data)) {
+      // Old format: array of boards
+      boards = data;
+      activeBoard = null;
+      // Automatically save in new format
+      saveBoardsInNewFormat(boards, activeBoard);
+    } else {
+      // New format: object with boards and activeBoard
+      boards = data.boards || [];
+      activeBoard = data.activeBoard || null;
+    }
+
     // Add session status to each task and migrate aiAgent if missing
     boards.forEach(board => {
       board.projects.forEach(project => {
@@ -258,10 +273,33 @@ function loadBoards() {
   }
 }
 
-function saveBoards(boards) {
-  fsSync.writeFileSync(BOARDS_FILE, JSON.stringify(boards, null, 2));
+// Save boards in new format with activeBoard
+function saveBoardsInNewFormat(boards, activeBoard) {
+  const data = { boards, activeBoard };
+  fsSync.writeFileSync(BOARDS_FILE, JSON.stringify(data, null, 2));
   // Invalidate cache after save
   invalidateCache();
+}
+
+// Get current activeBoard from storage
+function getActiveBoard() {
+  try {
+    const content = fsSync.readFileSync(BOARDS_FILE, 'utf-8');
+    const data = JSON.parse(content);
+    // Handle both old array format and new object format
+    if (Array.isArray(data)) {
+      return null;
+    }
+    return data.activeBoard || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveBoards(boards) {
+  // Read current activeBoard and preserve it
+  const activeBoard = getActiveBoard();
+  saveBoardsInNewFormat(boards, activeBoard);
 }
 
 function isSessionRunning(taskId) {
@@ -427,6 +465,33 @@ app.get('/api/boards', (req, res) => {
   res.json(boards);
 });
 
+// Get active board
+app.get('/api/boards/active', (req, res) => {
+  const activeBoard = getActiveBoard();
+  res.json({ activeBoard });
+});
+
+// Set active board
+app.post('/api/boards/active', (req, res) => {
+  const { boardId } = req.body;
+
+  if (!boardId) {
+    return res.status(400).json({ error: 'Board ID is required' });
+  }
+
+  const boards = loadBoards();
+  const board = boards.find(b => b.id === boardId);
+
+  if (!board) {
+    return res.status(404).json({ error: 'Board not found' });
+  }
+
+  // Save with new activeBoard
+  saveBoardsInNewFormat(boards, boardId);
+
+  res.json({ success: true, activeBoard: boardId });
+});
+
 app.post('/api/boards', (req, res) => {
   const { name, description } = req.body;
 
@@ -489,7 +554,15 @@ app.delete('/api/boards/:id', (req, res) => {
   }
 
   boards = boards.filter(b => b.id !== id);
-  saveBoards(boards);
+
+  // Check if deleted board was the active board
+  let activeBoard = getActiveBoard();
+  if (activeBoard === id) {
+    // Clear active board or set to first available board
+    activeBoard = boards.length > 0 ? boards[0].id : null;
+  }
+
+  saveBoardsInNewFormat(boards, activeBoard);
 
   res.json({ success: true });
 });

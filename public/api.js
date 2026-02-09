@@ -161,6 +161,14 @@ const API = {
   // Boards
   getBoards() { return this.request('/api/boards'); },
   getBoard(id) { return this.request(`/api/boards/${id}`); },
+  getActiveBoard() { return this.request('/api/boards/active'); },
+  setActiveBoard(boardId) {
+    this._invalidateCache();
+    return this.request('/api/boards/active', {
+      method: 'POST',
+      body: JSON.stringify({ boardId })
+    });
+  },
   createBoard(name, description) {
     this._invalidateCache();
     return this.request('/api/boards', {

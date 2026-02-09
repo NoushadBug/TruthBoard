@@ -344,8 +344,24 @@ async function loadBoards() {
   try {
     state.boards = await API.getBoards();
     renderBoardSelector();
+
+    // Try to load active board from storage
     if (!state.currentBoard && state.boards.length > 0) {
-      await selectBoard(state.boards[0].id);
+      try {
+        const { activeBoard } = await API.getActiveBoard();
+        // Verify the active board still exists
+        const boardExists = state.boards.find(b => b.id === activeBoard);
+        if (boardExists) {
+          await selectBoard(activeBoard);
+        } else {
+          // Fallback to first board if active board doesn't exist
+          await selectBoard(state.boards[0].id);
+        }
+      } catch (err) {
+        debugError('Failed to load active board:', err);
+        // Fallback to first board
+        await selectBoard(state.boards[0].id);
+      }
     }
   } catch (err) {
     debugError('Failed to load boards:', err);
@@ -392,6 +408,8 @@ async function selectBoard(boardId) {
     state.currentBoard = all.find(b => b.id === boardId);
     renderBoardSelector();
     renderBoardView();
+    // Save active board to storage
+    API.setActiveBoard(boardId).catch(err => debugError('Failed to save active board:', err));
     // Wait for DOM to update before initializing drag drop
     requestAnimationFrame(() => initDragDrop());
   } catch (err) {
