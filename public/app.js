@@ -1478,13 +1478,19 @@ function openTaskDetailModal(taskId) {
   // Update Edit Code button with current task ID - set onclick attribute directly
   const editCodeBtn = document.getElementById('btnEditCodeFromLogs');
   if (editCodeBtn) {
-    editCodeBtn.setAttribute('onclick', `event.stopPropagation(); handleTaskAction('${taskId}', 'edit')`);
+    editCodeBtn.onclick = (e) => {
+      e.stopPropagation();
+      handleTaskAction(taskId, 'edit');
+    };
   }
 
   // Update Edit Task button with current task ID - set onclick attribute directly
   const editTaskBtn = document.getElementById('btnEditTaskFromDetail');
   if (editTaskBtn) {
-    editTaskBtn.setAttribute('onclick', `event.stopPropagation(); handleTaskAction('${taskId}', 'editTask')`);
+    editTaskBtn.onclick = (e) => {
+      e.stopPropagation();
+      handleTaskAction(taskId, 'editTask');
+    };
   }
 
   // Reset to details tab
