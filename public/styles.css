@@ -1093,7 +1093,21 @@ kbd {
   border-radius: 6px;
   padding: 12px 20px;
   min-width: 250px;
+  max-width: 350px;
   animation: toast-in 0.3s ease forwards;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+  word-break: break-word;
+}
+
+.toast-message {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.3;
+  max-height: 2.6em;
 }
 
 @keyframes toast-in {

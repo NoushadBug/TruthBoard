@@ -209,7 +209,7 @@ function showToast(message, type = 'info') {
 
   const toast = document.createElement('div');
   toast.className = `toast-item is-${type} notification`;
-  toast.textContent = message;
+  toast.innerHTML = `<span class="toast-message">${message}</span>`;
 
   container.appendChild(toast);
   setTimeout(() => {
@@ -3965,11 +3965,11 @@ function showActionToast(message, actionLabel, onAction, taskId = null) {
   toast.className = 'toast-item is-info notification';
   if (taskId) toast.setAttribute('data-task-id', taskId);
 
-  // Create a custom content for the toast
+  // Create a custom content for the toast with wrapped message
   toast.innerHTML = `
     <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 1rem;">
-      <span>${message}</span>
-      <button class="button is-small is-light is-outlined" style="height: 24px; border: 1px solid white; color: white;">${actionLabel}</button>
+      <span class="toast-message">${message}</span>
+      <button class="button is-small is-light is-outlined" style="height: 24px; border: 1px solid white; color: white; flex-shrink: 0;">${actionLabel}</button>
     </div>
   `;
 
@@ -4034,7 +4034,15 @@ async function pollSessionStatuses() {
             const titleEl = card.querySelector('.title');
             if (titleEl) taskTitle = titleEl.textContent;
 
-            showActionToast(`${taskTitle} needs input`, 'OPEN', () => {
+            // Get project name
+            let projectName = "";
+            const proj = findProjectByTask(taskId);
+            if (proj) projectName = proj.name || "";
+
+            // Build message with project name first, then task title
+            const message = projectName ? `${projectName} - ${taskTitle}` : taskTitle;
+
+            showActionToast(`${message} needs input`, 'OPEN', () => {
               openTaskDetailModal(taskId);
               if (state.taskDetail) {
                 setTimeout(() => switchTaskDetailTab('logs'), 100);
