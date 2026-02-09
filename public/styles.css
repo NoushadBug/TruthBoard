@@ -2,6 +2,108 @@
 /* Extracted from index.html for better caching and performance */
 
 /* ============================================
+   BULMA COLUMN SIZES EXTENSION
+   ============================================ */
+
+/* Custom .is-2.5 column class - sits between .is-2 (16.67%) and .is-3 (25%) */
+/* 2.5 columns out of 12 = 20.83% width */
+.column.is-2\.5 {
+  flex: none;
+  width: 20.83333333%; /* 2.5/12 = 0.2083333333 */
+}
+
+/* Responsive variants for .is-2.5 */
+@media screen and (max-width: 768px) {
+  .column.is-2\.5-mobile {
+    flex: none;
+    width: 20.83333333%;
+  }
+}
+
+@media screen and (min-width: 769px), print {
+  .column.is-2\.5-tablet {
+    flex: none;
+    width: 20.83333333%;
+  }
+}
+
+@media screen and (min-width: 1024px) {
+  .column.is-2\.5-desktop {
+    flex: none;
+    width: 20.83333333%;
+  }
+}
+
+@media screen and (min-width: 1216px) {
+  .column.is-2\.5-widescreen {
+    flex: none;
+    width: 20.83333333%;
+  }
+}
+
+@media screen and (min-width: 1408px) {
+  .column.is-2\.5-fullhd {
+    flex: none;
+    width: 20.83333333%;
+  }
+}
+
+/* Touch variant (tablet and below) */
+@media screen and (max-width: 1023px) {
+  .column.is-2\.5-touch {
+    flex: none;
+    width: 20.83333333%;
+  }
+}
+
+/* ============================================
+   BULMA OFFSET EXTENSION FOR .is-2.5
+   ============================================ */
+
+/* Offset variants for .is-2.5 column */
+.column.is-offset-2\.5 {
+  margin-left: 20.83333333%; /* 2.5/12 = 0.2083333333 */
+}
+
+/* Responsive offset variants for .is-2.5 */
+@media screen and (max-width: 768px) {
+  .column.is-offset-2\.5-mobile {
+    margin-left: 20.83333333%;
+  }
+}
+
+@media screen and (min-width: 769px), print {
+  .column.is-offset-2\.5-tablet {
+    margin-left: 20.83333333%;
+  }
+}
+
+@media screen and (min-width: 1024px) {
+  .column.is-offset-2\.5-desktop {
+    margin-left: 20.83333333%;
+  }
+}
+
+@media screen and (min-width: 1216px) {
+  .column.is-offset-2\.5-widescreen {
+    margin-left: 20.83333333%;
+  }
+}
+
+@media screen and (min-width: 1408px) {
+  .column.is-offset-2\.5-fullhd {
+    margin-left: 20.83333333%;
+  }
+}
+
+/* Touch offset variant (tablet and below) */
+@media screen and (max-width: 1023px) {
+  .column.is-offset-2\.5-touch {
+    margin-left: 20.83333333%;
+  }
+}
+
+/* ============================================
    DARK/LIGHT THEME SYSTEM
    ============================================ */
 
