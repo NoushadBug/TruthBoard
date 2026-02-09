@@ -1552,6 +1552,18 @@ kbd {
   padding: 0.25rem !important;
 }
 
+/* Prevent kanban columns from wrapping - keep them on same line */
+#boardView > .columns {
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+}
+
+/* Make kanban columns shrink to fit instead of wrapping */
+#boardView > .columns > .column {
+  flex-shrink: 1;
+  min-width: 200px;
+}
+
 /* Task detail modal tabs - Improved design */
 .task-detail-tabs {
   display: flex;

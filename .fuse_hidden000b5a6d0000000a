@@ -1,0 +1,238 @@
+
+> truthboard@1.0.0 start
+> node server.js
+
+
+🚀 TruthBoard v2 server running on http://0.0.0.0:3000
+📁 Data: /mnt/projects/personal/Tool/TruthBoard/data/boards.json
+🖥️  Terminal WebSocket: ws://0.0.0.0:3000/terminal?taskId=<task-id>
+⚡ Production optimizations enabled
+
+[SESSION] Starting with attachments: []
+[DEBUG] Executor: CLAUDE_CODE, Command: claude --dangerously-skip-permissions
+[TASK PROMPT] Sent formatted prompt for task task-1770647397846 with 0 attachments
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770626700838
+[READ] Request path: /mnt/projects/appsscript/marklarson/API/appsscript.json
+[READ] Path exists: true
+[LIVE SERVER API] ============================================
+[LIVE SERVER API] Start request received
+[LIVE SERVER API] taskId: task-1770626700838
+[LIVE SERVER API] projectPath: /mnt/projects/appsscript/marklarson
+[LIVE SERVER API] startFile: /mnt/projects/appsscript/marklarson/API/appsscript.json
+[LIVE SERVER API] Calling startLiveServer...
+[LIVE SERVER] Found available port: 5500
+[LIVE SERVER] ============================================
+[LIVE SERVER] Starting live server
+[LIVE SERVER] taskId: task-1770626700838
+[LIVE SERVER] projectPath: /mnt/projects/appsscript/marklarson
+[LIVE SERVER] port: 5500
+[LIVE SERVER] serverUrl: http://localhost:5500
+[LIVE SERVER] startFile: /mnt/projects/appsscript/marklarson/API/appsscript.json
+[LIVE SERVER] Command: cd "/mnt/projects/appsscript/marklarson" && python3 -m http.server 5500 --bind 0.0.0.0
+[LIVE SERVER] Process spawned with PID: 1723952
+[LIVE SERVER] Using start file, finalUrl: http://localhost:5500/API/appsscript.json
+[LIVE SERVER] Server info stored for task task-1770626700838
+[LIVE SERVER] Successfully started, returning: {"success":true,"url":"http://localhost:5500","openUrl":"http://localhost:5500/API/appsscript.json","port":5500}
+[LIVE SERVER] ============================================
+[LIVE SERVER API] Start result: {
+  success: true,
+  url: 'http://localhost:5500',
+  openUrl: 'http://localhost:5500/API/appsscript.json',
+  port: 5500
+}
+[LIVE SERVER API] Returning success response
+[LIVE SERVER API] ============================================
+[LIVE SERVER] Stopping for task task-1770626700838, PID: 1723952
+[LIVE SERVER] Stopped for task task-1770626700838
+[READ] Request path: /mnt/projects/appsscript/marklarson/frontend/index.html
+[READ] Path exists: true
+[LIVE SERVER API] ============================================
+[LIVE SERVER API] Start request received
+[LIVE SERVER API] taskId: task-1770626700838
+[LIVE SERVER API] projectPath: /mnt/projects/appsscript/marklarson
+[LIVE SERVER API] startFile: /mnt/projects/appsscript/marklarson/frontend/index.html
+[LIVE SERVER API] Calling startLiveServer...
+[LIVE SERVER] Found available port: 5501
+[LIVE SERVER] ============================================
+[LIVE SERVER] Starting live server
+[LIVE SERVER] taskId: task-1770626700838
+[LIVE SERVER] projectPath: /mnt/projects/appsscript/marklarson
+[LIVE SERVER] port: 5501
+[LIVE SERVER] serverUrl: http://localhost:5501
+[LIVE SERVER] startFile: /mnt/projects/appsscript/marklarson/frontend/index.html
+[LIVE SERVER] Command: cd "/mnt/projects/appsscript/marklarson" && python3 -m http.server 5501 --bind 0.0.0.0
+[LIVE SERVER] Process spawned with PID: 1724179
+[LIVE SERVER] Using start file, finalUrl: http://localhost:5501/frontend/index.html
+[LIVE SERVER] Server info stored for task task-1770626700838
+[LIVE SERVER] Successfully started, returning: {"success":true,"url":"http://localhost:5501","openUrl":"http://localhost:5501/frontend/index.html","port":5501}
+[LIVE SERVER] ============================================
+[LIVE SERVER API] Start result: {
+  success: true,
+  url: 'http://localhost:5501',
+  openUrl: 'http://localhost:5501/frontend/index.html',
+  port: 5501
+}
+[LIVE SERVER API] Returning success response
+[LIVE SERVER API] ============================================
+Terminal client disconnected for task: task-1770626700838
+Terminal client connected for task: task-1770626700838
+Terminal client disconnected for task: task-1770626700838
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770644724469
+[SESSION] Starting with attachments: []
+[DEBUG] Executor: CLAUDE_CODE, Command: claude --dangerously-skip-permissions
+[TASK PROMPT] Sent formatted prompt for task task-1770644724469 with 0 attachments
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770644724469
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+[SESSION] Starting with attachments: []
+[DEBUG] Executor: CLAUDE_CODE, Command: claude --dangerously-skip-permissions
+[TASK PROMPT] Sent formatted prompt for task task-1770644724469 with 0 attachments
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770644724469
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+[SESSION] Starting with attachments: []
+[TASK PROMPT] Sent OPENCODE command for task task-1770647841752
+[MOVE API] Request: {
+  taskId: 'task-1770647841752',
+  status: 'inprogress',
+  columnOrder: null
+}
+[TASK PROMPT] Sent OPENCODE prompt details for task task-1770647841752
+Terminal client connected for task: task-1770647841752
+Terminal client disconnected for task: task-1770647841752
+Terminal client connected for task: task-1770647841752
+Terminal client disconnected for task: task-1770647841752
+[SESSION] Starting with attachments: []
+[TASK PROMPT] Sent OPENCODE command for task task-1770647841752
+Terminal client connected for task: task-1770647841752
+[TASK PROMPT] Sent OPENCODE prompt details for task task-1770647841752
+Terminal client connected for task: task-1770647841752
+Terminal client disconnected for task: task-1770647841752
+Terminal client connected for task: task-1770647841752
+Terminal client disconnected for task: task-1770647841752
+Terminal client connected for task: task-1770647841752
+Terminal client disconnected for task: task-1770647841752
+Terminal client disconnected for task: task-1770647841752
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770647841752
+Terminal client disconnected for task: task-1770647841752
+Terminal client connected for task: task-1770647841752
+Terminal client connected for task: task-1770647841752
+Terminal client connected for task: task-1770647841752
+Terminal client disconnected for task: task-1770647841752
+Terminal client disconnected for task: task-1770647841752
+Terminal client disconnected for task: task-1770647841752
+Terminal client connected for task: task-1770647841752
+Terminal client disconnected for task: task-1770647841752
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+[MOVE API] Request: {
+  taskId: 'task-1770647841752',
+  status: 'todo',
+  columnOrder: {
+    to: [ 'task-1770647841752' ],
+    from: [],
+    toStatus: 'todo',
+    fromStatus: 'inprogress'
+  }
+}
+[MOVE] Reordering with columnOrder: {"to":["task-1770647841752"],"from":[],"toStatus":"todo","fromStatus":"inprogress"}
+[MOVE] Using two-column format
+[MOVE] Task reordering complete
+Terminal client connected for task: task-1770647841752
+Terminal client disconnected for task: task-1770647841752
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770647841752
+[READ] Request path: /mnt/projects/appsscript/marklarson/frontend/index.html
+[READ] Path exists: true
+[LIVE SERVER API] ============================================
+[LIVE SERVER API] Start request received
+[LIVE SERVER API] taskId: task-1770647841752
+[LIVE SERVER API] projectPath: /mnt/projects/appsscript/marklarson
+[LIVE SERVER API] startFile: /mnt/projects/appsscript/marklarson/frontend/index.html
+[LIVE SERVER API] Calling startLiveServer...
+[LIVE SERVER] Found available port: 5502
+[LIVE SERVER] ============================================
+[LIVE SERVER] Starting live server
+[LIVE SERVER] taskId: task-1770647841752
+[LIVE SERVER] projectPath: /mnt/projects/appsscript/marklarson
+[LIVE SERVER] port: 5502
+[LIVE SERVER] serverUrl: http://localhost:5502
+[LIVE SERVER] startFile: /mnt/projects/appsscript/marklarson/frontend/index.html
+[LIVE SERVER] Command: cd "/mnt/projects/appsscript/marklarson" && python3 -m http.server 5502 --bind 0.0.0.0
+[LIVE SERVER] Process spawned with PID: 1754514
+[LIVE SERVER] Using start file, finalUrl: http://localhost:5502/frontend/index.html
+[LIVE SERVER] Server info stored for task task-1770647841752
+[LIVE SERVER] Successfully started, returning: {"success":true,"url":"http://localhost:5502","openUrl":"http://localhost:5502/frontend/index.html","port":5502}
+[LIVE SERVER] ============================================
+[LIVE SERVER API] Start result: {
+  success: true,
+  url: 'http://localhost:5502',
+  openUrl: 'http://localhost:5502/frontend/index.html',
+  port: 5502
+}
+[LIVE SERVER API] Returning success response
+[LIVE SERVER API] ============================================
+Terminal client disconnected for task: task-1770647841752
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+[SESSION] Starting with attachments: []
+[DEBUG] Executor: CLAUDE_CODE, Command: claude --dangerously-skip-permissions
+[MOVE API] Request: {
+  taskId: 'task-1770647841752',
+  status: 'inprogress',
+  columnOrder: null
+}
+[TASK PROMPT] Sent formatted prompt for task task-1770647841752 with 0 attachments
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770647841752
+Terminal client disconnected for task: task-1770647841752
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770647841752
+Terminal client disconnected for task: task-1770647841752
+Terminal client connected for task: task-1770647841752
+Terminal client disconnected for task: task-1770647841752
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770644724469
+Terminal client disconnected for task: task-1770644724469
+Terminal client connected for task: task-1770647841752
+Terminal client disconnected for task: task-1770647841752
+Terminal client connected for task: task-1770647841752
