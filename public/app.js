@@ -1475,24 +1475,6 @@ function openTaskDetailModal(taskId) {
   // Render attachments
   renderTaskDetailAttachments(task.attachments || []);
 
-  // Update Edit Code button with current task ID - set onclick attribute directly
-  const editCodeBtn = document.getElementById('btnEditCodeFromLogs');
-  if (editCodeBtn) {
-    editCodeBtn.onclick = (e) => {
-      e.stopPropagation();
-      handleTaskAction(taskId, 'edit');
-    };
-  }
-
-  // Update Edit Task button with current task ID - set onclick attribute directly
-  const editTaskBtn = document.getElementById('btnEditTaskFromDetail');
-  if (editTaskBtn) {
-    editTaskBtn.onclick = (e) => {
-      e.stopPropagation();
-      handleTaskAction(taskId, 'editTask');
-    };
-  }
-
   // Reset to details tab
   switchTaskDetailTab('details');
 
@@ -3480,6 +3462,20 @@ function attachEventListeners() {
   document.getElementById('btnInterruptTerminal')?.addEventListener('click', interruptTerminal);
   document.getElementById('btnPasteTerminal')?.addEventListener('click', pasteToTerminal);
   document.getElementById('btnPasteImageTerminal')?.addEventListener('click', pasteImageToTerminal);
+
+  // Edit Code button in task detail modal
+  document.getElementById('btnEditCodeFromLogs')?.addEventListener('click', () => {
+    if (state.taskDetail.taskId) {
+      handleTaskAction(state.taskDetail.taskId, 'edit');
+    }
+  });
+
+  // Edit Task button in task detail modal
+  document.getElementById('btnEditTaskFromDetail')?.addEventListener('click', () => {
+    if (state.taskDetail.taskId) {
+      handleTaskAction(state.taskDetail.taskId, 'editTask');
+    }
+  });
 
   // Task detail modal tabs
   document.querySelectorAll('.task-detail-tab').forEach(tab => {
