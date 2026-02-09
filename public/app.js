@@ -3473,6 +3473,7 @@ function attachEventListeners() {
   // Edit Task button in task detail modal
   document.getElementById('btnEditTaskFromDetail')?.addEventListener('click', () => {
     if (state.taskDetail.taskId) {
+      closeModal('modal-task-detail');
       handleTaskAction(state.taskDetail.taskId, 'editTask');
     }
   });
