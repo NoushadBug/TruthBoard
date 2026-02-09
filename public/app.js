@@ -697,7 +697,13 @@ function renderColumn(status, title, color, totalColumns, index) {
 
   // Calculate column width based on total columns
   // Bulma has 12 column grid, so we divide 12 by total columns
-  const columnWidth = Math.floor(12 / totalColumns);
+  // Special case: 5 columns use the custom is-2.5 class
+  let columnWidth;
+  if (totalColumns === 5) {
+    columnWidth = '2.5';
+  } else {
+    columnWidth = Math.floor(12 / totalColumns);
+  }
 
   return `
     <div class="column is-${columnWidth}">
