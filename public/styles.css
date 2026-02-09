@@ -1561,7 +1561,7 @@ kbd {
 /* Make kanban columns shrink to fit instead of wrapping */
 #boardView > .columns > .column {
   flex-shrink: 1;
-  min-width: 200px;
+  min-width: 150px;
 }
 
 /* Task detail modal tabs - Improved design */
