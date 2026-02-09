@@ -327,6 +327,10 @@ function closeModal(id) {
     if (state.monaco.editor) {
       try {
         state.monaco.editor.dispose();
+        // Clear the Monaco global to free even more memory
+        if (window.monaco && window.monaco.editor) {
+          delete window.monaco;
+        }
       } catch (e) {
         console.error('[MONACO] Error disposing editor:', e);
       }
@@ -345,6 +349,15 @@ function closeModal(id) {
     state.monaco.files = [];
     state.monaco.fileTree = {};
     state.monaco.expandedFolders.clear();
+    // CRITICAL: Mark Monaco as not loaded so it can be garbage collected
+    // This forces the browser to free the Monaco memory
+    state.monaco.loaded = false;
+
+    // Remove Monaco loader script from DOM to free memory
+    const loaderScript = document.querySelector('script[src*="monaco-editor"]');
+    if (loaderScript) {
+      loaderScript.remove();
+    }
   }
 }
 
