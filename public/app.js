@@ -4994,6 +4994,8 @@ async function pollSessionStatuses() {
             }
           }
 
+          // Show toast if not already shown for this waiting session
+          // Note: With improved server-side hysteresis, we can be more responsive here
           if (!notifiedWaitingTasks.has(taskId)) {
             let taskTitle = "Task";
             const titleEl = card.querySelector('.title');
@@ -5016,11 +5018,12 @@ async function pollSessionStatuses() {
             notifiedWaitingTasks.add(taskId);
           }
         } else {
-          // Handle Jitter: Only remove if not waiting for several cycles
+          // Reduced jitter handling - server-side hysteresis already handles state stability
+          // Only remove indicator after 2 consecutive "not waiting" polls (was 5)
           let jitterCount = (waitingTaskJitterState.get(taskId) || 0) + 1;
           waitingTaskJitterState.set(taskId, jitterCount);
 
-          if (jitterCount >= MAX_JITTER_POLLS) {
+          if (jitterCount >= 2) { // Reduced from MAX_JITTER_POLLS (5) to 2
             if (indicator) {
               indicator.remove();
             }

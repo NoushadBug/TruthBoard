@@ -1586,6 +1586,12 @@ function stopSession(taskId) {
     activePtyProcesses.delete(taskId);
   }
 
+  // Clean up session tracking maps
+  runtimeSessionStates.delete(taskId);
+  sessionStartTimes.delete(taskId);
+  consecutiveWaitingCount.delete(taskId);
+  consecutiveNotWaitingCount.delete(taskId);
+
   // Invalidate session status cache after stopping session
   invalidateSessionCache();
 
@@ -1623,6 +1629,9 @@ app.post('/api/sessions/start', (req, res) => {
     console.log('[SESSION] Starting with attachments:', attachments);
 
     const result = startSession(taskId, projectPath, aiAgent, taskTitle, taskDescription, sessionMode, attachments, taskSubtasks);
+
+    // Track session start time for grace period monitoring
+    sessionStartTimes.set(taskId, Date.now());
 
     // Update task status in data
     const boards = loadBoards();
@@ -1692,6 +1701,17 @@ app.post('/api/sessions/stop', (req, res) => {
 
 // Store runtime state of sessions (waiting for input, etc)
 const runtimeSessionStates = new Map();
+// Track session start times for grace period
+const sessionStartTimes = new Map();
+// Track consecutive waiting states for hysteresis
+const consecutiveWaitingCount = new Map();
+// Track consecutive non-waiting states for hysteresis
+const consecutiveNotWaitingCount = new Map();
+
+// Configuration for waiting detection
+const WAITING_THRESHOLD_MS = 3000; // Time without output before considering "waiting"
+const GRACE_PERIOD_MS = 10000; // Grace period after session starts before monitoring
+const HYSTERESIS_COUNT = 3; // Consecutive polls before changing state
 
 function monitorSessions() {
   try {
@@ -1704,6 +1724,11 @@ function monitorSessions() {
         project.tasks.forEach(task => {
           if (task.sessionRunning) {
             activeTasks.push(task.id);
+
+            // Track session start time (use sessionInfo.sessionStartedAt if available)
+            if (!sessionStartTimes.has(taskId) && task.sessionInfo?.sessionStartedAt) {
+              sessionStartTimes.set(taskId, new Date(task.sessionInfo.sessionStartedAt).getTime());
+            }
           }
         });
       });
@@ -1723,15 +1748,57 @@ function monitorSessions() {
           const lastActivity = stats.mtimeMs;
           const timeSinceActivity = Date.now() - lastActivity;
 
-          // Heuristic: If silence > 2 seconds, assume waiting for input
-          // This works well for AI agents that output chunks of text then stop at a prompt
-          const isWaiting = timeSinceActivity > 2000;
+          // Get session start time for grace period
+          const sessionStartTime = sessionStartTimes.get(taskId) || 0;
+          const sessionAge = Date.now() - sessionStartTime;
 
-          // Only update if changed or new
+          // Check grace period - don't mark as waiting during grace period
+          const inGracePeriod = sessionAge < GRACE_PERIOD_MS;
+
+          // Determine if currently waiting based on activity threshold
+          const currentlyWaiting = timeSinceActivity > WAITING_THRESHOLD_MS;
+
+          // Get existing state
+          const existingState = runtimeSessionStates.get(taskId);
+          let wasWaiting = existingState?.isWaiting || false;
+
+          // Hysteresis: Only change state after HYSTERESIS_COUNT consecutive polls agree
+          let finalWaitingState;
+
+          if (inGracePeriod) {
+            // During grace period, never mark as waiting
+            finalWaitingState = false;
+            // Reset counters during grace period
+            consecutiveWaitingCount.set(taskId, 0);
+            consecutiveNotWaitingCount.set(taskId, 0);
+          } else if (currentlyWaiting) {
+            // Currently seeing waiting behavior
+            const count = (consecutiveWaitingCount.get(taskId) || 0) + 1;
+            consecutiveWaitingCount.set(taskId, count);
+            consecutiveNotWaitingCount.set(taskId, 0); // Reset not-waiting counter
+
+            // Only switch to waiting after HYSTERESIS_COUNT consecutive detections
+            finalWaitingState = count >= HYSTERESIS_COUNT;
+          } else {
+            // Currently seeing activity
+            const count = (consecutiveNotWaitingCount.get(taskId) || 0) + 1;
+            consecutiveNotWaitingCount.set(taskId, count);
+            consecutiveWaitingCount.set(taskId, 0); // Reset waiting counter
+
+            // Immediately clear waiting when activity resumes
+            finalWaitingState = false;
+          }
+
+          // Debug logging for state changes
+          if (wasWaiting !== finalWaitingState) {
+            console.log(`[MONITOR] Task ${taskId}: waiting state ${wasWaiting} -> ${finalWaitingState} (inGracePeriod: ${inGracePeriod}, timeSinceActivity: ${timeSinceActivity}ms)`);
+          }
+
+          // Update runtime state
           runtimeSessionStates.set(taskId, {
             taskId,
             lastActivity,
-            isWaiting
+            isWaiting: finalWaitingState
           });
         } catch (e) {
           // file access error
@@ -1743,6 +1810,9 @@ function monitorSessions() {
     for (const [taskId] of runtimeSessionStates) {
       if (!activeTasks.includes(taskId)) {
         runtimeSessionStates.delete(taskId);
+        sessionStartTimes.delete(taskId);
+        consecutiveWaitingCount.delete(taskId);
+        consecutiveNotWaitingCount.delete(taskId);
       }
     }
   } catch (e) {
