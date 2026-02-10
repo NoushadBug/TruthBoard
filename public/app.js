@@ -4633,6 +4633,46 @@ const beforeUnloadHandler = () => {
 
 memoryTracker.addEventListener(window, 'beforeunload', beforeUnloadHandler);
 
+// Additional cleanup for pagehide (better than beforeunload for modern browsers)
+// Handles bfcache, mobile navigation, and tab discarding
+memoryTracker.addEventListener(window, 'pagehide', (event) => {
+  debugLog('Page hiding - cleaning up resources');
+  beforeUnloadHandler();
+
+  // For bfcache restore scenarios
+  if (event.persisted) {
+    debugLog('Page will be restored from bfcache - not cleaning up state');
+  }
+});
+
+// Freeze event for better tab management (when browser freezes a tab)
+memoryTracker.addEventListener(document, 'freeze', () => {
+  debugLog('Page frozen - pausing expensive operations');
+
+  // Clear intervals that might wake up the tab
+  if (state.sessionPollInterval) {
+    clearInterval(state.sessionPollInterval);
+    state.sessionPollInterval = null;
+  }
+  if (state.monaco.liveServerInterval) {
+    clearInterval(state.monaco.liveServerInterval);
+    state.monaco.liveServerInterval = null;
+  }
+});
+
+// Resume event when browser unfreezes a tab
+memoryTracker.addEventListener(document, 'resume', () => {
+  debugLog('Page resumed - restarting operations');
+
+  // Restart intervals
+  if (!state.sessionPollInterval) {
+    state.sessionPollInterval = memoryTracker.addInterval(setInterval(pollSessionStatuses, 5000));
+  }
+  if (state.monaco.liveServerRunning && !state.monaco.liveServerInterval) {
+    state.monaco.liveServerInterval = memoryTracker.addInterval(setInterval(checkLiveServerStatus, 5000));
+  }
+});
+
 // Start when DOM and API are ready
 function waitForDependencies() {
   if (typeof API !== 'undefined') {
