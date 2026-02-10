@@ -385,7 +385,9 @@ const state = {
     terminal: null,
     ws: null,
     taskId: null,
-    isConnected: false
+    isConnected: false,
+    inactivityTimer: null,
+    supervisionToast: null
   },
   quill: {
     editor: null
@@ -2327,6 +2329,38 @@ function initXTerm() {
   // Terminal ready - will be cleared when connecting
 }
 
+// Clear the terminal inactivity timer
+function clearTerminalInactivityTimer() {
+  if (state.xterm.inactivityTimer) {
+    clearTimeout(state.xterm.inactivityTimer);
+    state.xterm.inactivityTimer = null;
+  }
+}
+
+// Reset the inactivity timer - called when new terminal output arrives
+function resetTerminalInactivityTimer() {
+  // Clear existing timer
+  clearTerminalInactivityTimer();
+
+  // Remove existing supervision toast if present
+  if (state.xterm.supervisionToast) {
+    state.xterm.supervisionToast.remove();
+    state.xterm.supervisionToast = null;
+  }
+
+  // Set new timer for 2 seconds
+  state.xterm.inactivityTimer = setTimeout(() => {
+    // Only show if terminal is still connected
+    if (state.xterm.isConnected) {
+      state.xterm.supervisionToast = showToast(
+        'Agent is waiting for your supervision - check the terminal',
+        'warning',
+        { duration: 0, persistent: true }
+      );
+    }
+  }, 2000);
+}
+
 async function loadXTermAndLogs() {
   // First check if session is running
   try {
@@ -2417,11 +2451,21 @@ async function connectInteractiveTerminal() {
   state.xterm.terminal.clear();
   state.xterm.terminal.reset();
 
+  // Fit terminal to container BEFORE connecting to get correct dimensions
+  if (state.xterm.fitAddon) {
+    state.xterm.fitAddon.fit();
+  }
+
+  // Get terminal dimensions
+  const dims = state.xterm.terminal;
+  const cols = dims.cols || 80;
+  const rows = dims.rows || 24;
+
   try {
-    // Connect to WebSocket terminal
+    // Connect to WebSocket terminal with initial dimensions
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.host;
-    const wsUrl = `${protocol}//${host}/terminal?taskId=${taskId}`;
+    const wsUrl = `${protocol}//${host}/terminal?taskId=${taskId}&cols=${cols}&rows=${rows}`;
 
     state.xterm.ws = new WebSocket(wsUrl);
 
@@ -2429,9 +2473,13 @@ async function connectInteractiveTerminal() {
       debugLog('Terminal WebSocket connected');
       state.xterm.isConnected = true;
 
-      // Fit terminal to container first
-      if (state.xterm.fitAddon) {
-        state.xterm.fitAddon.fit();
+      // Send initial resize to ensure dimensions are synced
+      if (state.xterm.ws && state.xterm.ws.readyState === WebSocket.OPEN) {
+        state.xterm.ws.send(JSON.stringify({
+          type: 'resize',
+          cols: cols,
+          rows: rows
+        }));
       }
     };
 
@@ -2442,11 +2490,16 @@ async function connectInteractiveTerminal() {
         if (msg.type === 'output') {
           // Write data to terminal
           state.xterm.terminal.write(msg.data);
+
+          // Reset the inactivity timer - we received new output
+          resetTerminalInactivityTimer();
         } else if (msg.type === 'exit') {
           state.xterm.terminal.write('\r\n\x1b[1;33m' + msg.data + '\x1b[0m\r\n');
           state.xterm.isConnected = false;
+          clearTerminalInactivityTimer();
         } else if (msg.type === 'error') {
           state.xterm.terminal.write('\r\n\x1b[1;31mError: ' + msg.data + '\x1b[0m\r\n');
+          clearTerminalInactivityTimer();
         }
       } catch (e) {
         debugError('Failed to parse WebSocket message:', e);
@@ -2457,6 +2510,7 @@ async function connectInteractiveTerminal() {
       debugLog('Terminal WebSocket disconnected');
       state.xterm.isConnected = false;
       state.xterm.ws = null;
+      clearTerminalInactivityTimer();
     };
 
     state.xterm.ws.onerror = (error) => {
@@ -2468,6 +2522,8 @@ async function connectInteractiveTerminal() {
     state.xterm.terminal.onData((data) => {
       if (state.xterm.ws && state.xterm.ws.readyState === WebSocket.OPEN) {
         state.xterm.ws.send(JSON.stringify({ type: 'input', input: data }));
+        // Reset timer when user sends input - agent might start working
+        resetTerminalInactivityTimer();
       }
     });
 

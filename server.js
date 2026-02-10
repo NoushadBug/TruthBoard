@@ -507,8 +507,22 @@ function getProjectPathForTask(taskId) {
   return process.env.HOME;
 }
 
+// Capture existing tmux session content to display on connect
+function captureTmuxContent(sessionName) {
+  return new Promise((resolve) => {
+    exec(`tmux capture-pane -t ${sessionName} -p -S -10000`, { maxBuffer: 1024 * 1024 * 10 }, (error, stdout, stderr) => {
+      if (error) {
+        // If capture fails, return empty content
+        resolve('');
+        return;
+      }
+      resolve(stdout || '');
+    });
+  });
+}
+
 // Create a pty that attaches to the tmux session
-function createTmuxPty(taskId) {
+function createTmuxPty(taskId, initialCols = 80, initialRows = 24) {
   const sessionName = `truthB-${taskId}`;
   const projectPath = getProjectPathForTask(taskId);
 
@@ -516,8 +530,8 @@ function createTmuxPty(taskId) {
   // This allows interactive terminal access to the running AI session
   const ptyProcess = pty.spawn('tmux', ['attach-session', '-t', sessionName], {
     name: 'xterm-256color',
-    cols: 80,
-    rows: 24,
+    cols: initialCols,
+    rows: initialRows,
     cwd: projectPath,
     env: process.env
   });
@@ -549,10 +563,15 @@ wss.on('connection', (ws, req) => {
     return;
   }
 
+  // Parse URL for initial dimensions
+  const url = new URL(req.url, `http://${req.headers.host}`);
+  const initialCols = parseInt(url.searchParams.get('cols') || '80', 10);
+  const initialRows = parseInt(url.searchParams.get('rows') || '24', 10);
+
   // Create a pty that attaches to the tmux session
   let ptyProcess = null;
   try {
-    ptyProcess = createTmuxPty(taskId);
+    ptyProcess = createTmuxPty(taskId, initialCols, initialRows);
     activePtyProcesses.set(taskId, ptyProcess);
   } catch (e) {
     ws.send(JSON.stringify({
@@ -562,6 +581,20 @@ wss.on('connection', (ws, req) => {
     ws.close();
     return;
   }
+
+  // Capture and send existing tmux content first
+  captureTmuxContent(sessionName).then((content) => {
+    if (content && ws.readyState === WebSocket.OPEN) {
+      // Send the captured content as initial output
+      ws.send(JSON.stringify({ type: 'output', data: content }));
+    }
+
+    // Send a redraw command to refresh the display
+    if (ws.readyState === WebSocket.OPEN && ptyProcess) {
+      // Send form feed (Ctrl+L) to force redraw
+      ptyProcess.write('\x0c');
+    }
+  });
 
   // Send pty output to WebSocket client
   ptyProcess.onData((data) => {
