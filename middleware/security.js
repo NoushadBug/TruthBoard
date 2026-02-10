@@ -76,6 +76,8 @@ const rateLimiters = {
 
 // Content Security Policy middleware
 function contentSecurityPolicy(req, res, next) {
+  const origin = req.headers.origin || `http://${req.headers.host}`;
+
   res.setHeader('Content-Security-Policy',
     "default-src 'self'; " +
     "script-src 'self' 'unsafe-inline' 'unsafe-eval' " +
@@ -92,9 +94,11 @@ function contentSecurityPolicy(req, res, next) {
       "https://fonts.googleapis.com; " +
     "font-src 'self' " +
       "https://fonts.gstatic.com " +
-      "https://unpkg.com; " +
-    "img-src 'self' data: blob: https:; " +
-    "connect-src 'self' ws: wss: https://esm.sh; " +
+      "https://unpkg.com " +
+      "https://cdn.jsdelivr.net; " +
+    "img-src 'self' data: blob: https: http://0.0.0.0:3000 http://localhost:3000 " + origin + "; " +
+    "connect-src 'self' ws: wss: https://esm.sh https://cdn.jsdelivr.net; " +
+    "worker-src 'self' blob:; " +
     "frame-src 'none'; " +
     "object-src 'none';"
   );
