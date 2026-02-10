@@ -623,10 +623,6 @@ function closeModal(id) {
     if (state.monaco.editor) {
       try {
         state.monaco.editor.dispose();
-        // Clear the Monaco global to free even more memory
-        if (window.monaco && window.monaco.editor) {
-          delete window.monaco;
-        }
       } catch (e) {
         console.error('[MONACO] Error disposing editor:', e);
       }
@@ -640,20 +636,14 @@ function closeModal(id) {
       delete container._initRetries;
       delete container._monacoRetries;
     }
-    // Clear Monaco state to free memory
+    // Clear Monaco state (keep library loaded, just reset session data)
     state.monaco.currentFile = null;
     state.monaco.files = [];
     state.monaco.fileTree = {};
     state.monaco.expandedFolders.clear();
-    // CRITICAL: Mark Monaco as not loaded so it can be garbage collected
-    // This forces the browser to free the Monaco memory
-    state.monaco.loaded = false;
-
-    // Remove Monaco loader script from DOM to free memory
-    const loaderScript = document.querySelector('script[src*="monaco-editor"]');
-    if (loaderScript) {
-      loaderScript.remove();
-    }
+    // NOTE: Keep state.monaco.loaded = true and loader script in DOM
+    // Monaco library should remain loaded for reuse - only editor instance is disposed
+    // Removing loader script or resetting loaded causes _amdLoaderGlobal conflicts
   }
 }
 
@@ -4614,10 +4604,6 @@ const beforeUnloadHandler = () => {
   if (state.monaco.editor) {
     try {
       state.monaco.editor.dispose();
-      // Clear the Monaco global to free even more memory
-      if (window.monaco && window.monaco.editor) {
-        delete window.monaco;
-      }
     } catch (e) {
       // Ignore disposal errors
     }
