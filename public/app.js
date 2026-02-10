@@ -387,7 +387,6 @@ const state = {
     taskId: null,
     isConnected: false,
     inactivityTimer: null,
-    supervisionToast: null,
     isWaitingForInput: false
   },
   quill: {
@@ -599,12 +598,8 @@ function closeModal(id) {
     state.xterm.isConnected = false;
     state.xterm.taskId = null;
 
-    // Clear inactivity timer and supervision toast
+    // Clear inactivity timer
     clearTerminalInactivityTimer();
-    if (state.xterm.supervisionToast) {
-      state.xterm.supervisionToast.remove();
-      state.xterm.supervisionToast = null;
-    }
 
     // Dispose xterm terminal to free memory
     if (state.xterm.terminal) {
@@ -2354,22 +2349,11 @@ function resetTerminalInactivityTimer() {
   // Clear existing timer
   clearTerminalInactivityTimer();
 
-  // Remove existing supervision toast if present
-  if (state.xterm.supervisionToast) {
-    state.xterm.supervisionToast.remove();
-    state.xterm.supervisionToast = null;
-  }
-
   // Set new timer for 2 seconds
   state.xterm.inactivityTimer = setTimeout(() => {
-    // Only show if terminal is still connected
+    // Only update if terminal is still connected
     if (state.xterm.isConnected) {
       state.xterm.isWaitingForInput = true;
-      state.xterm.supervisionToast = showToast(
-        'Agent is waiting for your supervision - check the terminal',
-        'warning',
-        { duration: 0, persistent: true }
-      );
       // Update session status badge immediately
       updateTaskDetailSessionStatus();
     }
