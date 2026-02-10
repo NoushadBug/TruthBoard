@@ -4,7 +4,6 @@ const WebSocket = require('ws');
 const cors = require('cors');
 const bodyParser = require('body-parser');
 const compression = require('compression');
-const rateLimit = require('express-rate-limit');
 const fs = require('fs').promises;
 const fsSync = require('fs');
 const path = require('path');
@@ -222,14 +221,6 @@ app.use(compression({
   level: 6,
   threshold: 1024 // Only compress responses larger than 1KB
 }));
-
-// Rate limiting for API routes (security optimization) - using our new security middleware
-const apiLimiter = security.rateLimiters.reads;
-app.use('/api/', apiLimiter);
-
-// Apply stricter rate limits for session operations
-app.use('/api/sessions', security.rateLimiters.sessions);
-app.use('/api/files', security.rateLimiters.files);
 
 // Body parsing with size limit
 app.use(bodyParser.json({ limit: '10mb' }));

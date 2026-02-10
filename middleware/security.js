@@ -42,46 +42,6 @@ function validateFilePath(req, res, next) {
   next();
 }
 
-// Rate limiter configuration for different endpoints
-function createRateLimiter(windowMs = 60000, max = 100, message = 'Too many requests') {
-  const rateLimit = require('express-rate-limit');
-
-  return rateLimit({
-    windowMs,
-    max,
-    message: { error: message },
-    standardHeaders: true,
-    legacyHeaders: false,
-    // Skip rate limiting for localhost (development)
-    skip: (req) => {
-      return req.ip === '127.0.0.1' ||
-             req.ip === '::1' ||
-             req.ip === '::ffff:127.0.0.1' ||
-             req.hostname === 'localhost' ||
-             req.hostname === '127.0.0.1';
-    },
-    // Use a more sophisticated key generator that includes IP and user agent
-    keyGenerator: (req) => {
-      return req.ip + ':' + (req.headers['user-agent'] || 'unknown');
-    }
-  });
-}
-
-// Different rate limits for different endpoint types
-const rateLimiters = {
-  // Strict rate limiting for session operations
-  sessions: createRateLimiter(60000, 20, 'Too many session operations'),
-
-  // Moderate rate limiting for file operations
-  files: createRateLimiter(60000, 50, 'Too many file operations'),
-
-  // Lenient rate limiting for read operations
-  reads: createRateLimiter(60000, 200, 'Too many read requests'),
-
-  // Very strict rate limiting for authentication (if added later)
-  auth: createRateLimiter(900000, 5, 'Too many authentication attempts'), // 15 minutes
-};
-
 // Content Security Policy middleware
 function contentSecurityPolicy(req, res, next) {
   const origin = req.headers.origin || `http://${req.headers.host}`;
@@ -169,7 +129,6 @@ function authenticateWebSocket(ws, req, next) {
 
 module.exports = {
   validateFilePath,
-  rateLimiters,
   contentSecurityPolicy,
   sanitizeBody,
   sanitizeHTML,
