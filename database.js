@@ -937,6 +937,126 @@ function updateTaskSessionInfo(taskId, sessionInfo) {
 }
 
 // ============================================
+// Batch Operations (Performance Optimization)
+// ============================================
+
+// Batch create multiple columns in a single transaction
+function batchCreateColumns(columns) {
+  db.exec('BEGIN TRANSACTION');
+  try {
+    columns.forEach((col, index) => {
+      runExec(`
+        INSERT INTO board_columns (id, board_id, column_id, name, color, position)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `, [col.id, col.board_id, col.column_id, col.name, col.color, col.position || index]);
+    });
+    db.exec('COMMIT');
+    saveDatabase();
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+// Batch create multiple projects in a single transaction
+function batchCreateProjects(projects) {
+  db.exec('BEGIN TRANSACTION');
+  try {
+    projects.forEach(proj => {
+      runExec(`
+        INSERT INTO projects (id, board_id, name, path, created_at)
+        VALUES (?, ?, ?, ?, ?)
+      `, [proj.id, proj.board_id, proj.name, proj.path, proj.createdAt]);
+    });
+    db.exec('COMMIT');
+    saveDatabase();
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+// Batch create multiple tasks in a single transaction
+function batchCreateTasks(tasks) {
+  db.exec('BEGIN TRANSACTION');
+  try {
+    tasks.forEach(task => {
+      const taskStmt = `
+        INSERT INTO tasks (id, board_id, project_id, title, description, status,
+                          session_running, ai_agent, attachments, priority,
+                          test_cases, subtasks, "order", created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `;
+      runExec(taskStmt, [
+        task.id,
+        task.boardId,
+        task.projectId,
+        task.title,
+        task.description || '',
+        task.status,
+        task.sessionRunning ? 1 : 0,
+        task.aiAgent ? JSON.stringify(task.aiAgent) : null,
+        task.attachments ? JSON.stringify(task.attachments) : null,
+        task.priority || '',
+        task.testCases ? JSON.stringify(task.testCases) : null,
+        task.subtasks ? JSON.stringify(task.subtasks) : null,
+        task.order || 0,
+        task.createdAt
+      ]);
+    });
+    db.exec('COMMIT');
+    saveDatabase();
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+// Batch update multiple tasks using a single prepared statement
+function batchUpdateTasks(updates) {
+  // updates is array of {id, updates: {field: value, ...}}
+  // For SQLite, we need to execute individual UPDATEs but can batch in transaction
+  db.exec('BEGIN TRANSACTION');
+  try {
+    updates.forEach(({ id, updates }) => {
+      const parts = [];
+      const params = [];
+      for (const [key, value] of Object.entries(updates)) {
+        parts.push(`${key} = ?`);
+        params.push(value);
+      }
+      if (parts.length > 0) {
+        params.push(id);
+        runExec(`UPDATE tasks SET ${parts.join(', ')} WHERE id = ?`, params);
+      }
+    });
+    db.exec('COMMIT');
+    saveDatabase();
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+// Get multiple tasks by IDs in a single query
+function getTasksByIds(taskIds) {
+  if (taskIds.length === 0) return [];
+  const placeholders = taskIds.map(() => '?').join(',');
+  return runQuery(`SELECT * FROM tasks WHERE id IN (${placeholders})`, taskIds);
+}
+
+// Get all tasks for a board in a single query (more efficient than per-project queries)
+function getBoardTasks(boardId) {
+  return runQuery(`
+    SELECT t.*, p.name as project_name, p.path as project_path
+    FROM tasks t
+    JOIN projects p ON t.project_id = p.id
+    WHERE t.board_id = ?
+    ORDER BY t."order" ASC, t.created_at ASC
+  `, [boardId]);
+}
+
+// ============================================
 // Data Loading (Compatibility Layer)
 // ============================================
 

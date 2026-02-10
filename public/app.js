@@ -188,6 +188,76 @@ const layoutManager = {
   }
 };
 
+// Template cache for commonly used HTML strings
+const templateCache = {
+  _cache: new Map(),
+
+  get(key, fn) {
+    if (!this._cache.has(key)) {
+      this._cache.set(key, fn());
+    }
+    return this._cache.get(key);
+  },
+
+  clear() {
+    this._cache.clear();
+  }
+};
+
+// DOM builder for efficient element creation
+const domBuilder = {
+  // Create element with attributes and children
+  createElement(tag, attrs = {}, children = []) {
+    const el = document.createElement(tag);
+
+    // Set attributes
+    Object.entries(attrs).forEach(([key, value]) => {
+      if (key === 'className') {
+        el.className = value;
+      } else if (key === 'style' && typeof value === 'object') {
+        Object.assign(el.style, value);
+      } else if (key.startsWith('data-')) {
+        el.setAttribute(key, value);
+      } else if (key in el) {
+        el[key] = value;
+      } else {
+        el.setAttribute(key, value);
+      }
+    });
+
+    // Add children
+    children.forEach(child => {
+      if (typeof child === 'string') {
+        el.appendChild(document.createTextNode(child));
+      } else if (child instanceof Node) {
+        el.appendChild(child);
+      }
+    });
+
+    return el;
+  },
+
+  // Build from HTML string using DocumentFragment for better performance
+  fromHTML(html) {
+    const template = document.createElement('template');
+    template.innerHTML = html.trim();
+    return template.content;
+  },
+
+  // Batch append multiple children
+  appendChildren(parent, children) {
+    const fragment = document.createDocumentFragment();
+    children.forEach(child => {
+      if (typeof child === 'string') {
+        fragment.appendChild(document.createTextNode(child));
+      } else if (child instanceof Node) {
+        fragment.appendChild(child);
+      }
+    });
+    parent.appendChild(fragment);
+  }
+};
+
 // Debounce utility for performance optimization
 function debounce(func, wait, immediate = false) {
   let timeout;

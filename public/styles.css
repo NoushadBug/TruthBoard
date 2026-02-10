@@ -615,9 +615,15 @@ body::before {
   margin-bottom: 1rem;
   cursor: grab;
   box-shadow: 2px 2px 0px var(--border-black);
-  transition: all 0.15s ease;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
   position: relative;
   overflow: hidden;
+  /* Performance optimization - use containment */
+  contain: layout style paint;
+  /* GPU acceleration for transforms */
+  will-change: transform;
+  /* Reduce repaints */
+  backface-visibility: hidden;
 }
 
 .task-card:hover {
@@ -916,6 +922,10 @@ kbd {
   border: var(--border-width) solid var(--border-black);
   overflow: hidden;
   transition: background 0.3s ease;
+  /* Performance optimization - containment for independent rendering */
+  contain: layout style;
+  /* Optimize for scrolling performance */
+  content-visibility: auto;
 }
 
 /* Modals */
