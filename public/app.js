@@ -1115,6 +1115,17 @@ function renderTaskCard(task) {
   const isSelected = state.bulk.selectedTaskIds.has(task.id);
   const isBulkMode = state.bulk.enabled;
 
+  // Generate a consistent color from project name
+  const getProjectColor = (name) => {
+    const colors = ['#e74c3c', '#3498db', '#2ecc71', '#9b59b6', '#f39c12', '#1abc9c', '#e67e22', '#34495e'];
+    let hash = 0;
+    for (let i = 0; i < name.length; i++) {
+      hash = name.charCodeAt(i) + ((hash << 5) - hash);
+    }
+    return colors[Math.abs(hash) % colors.length];
+  };
+  const projectColor = getProjectColor(task.projectName || '');
+
   return `
     <div class="task-card ${isSelected ? 'selected' : ''}" data-task-id="${task.id}">
       <div class="card-content" onclick="handleTaskCardClick(event, '${task.id}')">
@@ -1127,17 +1138,12 @@ function renderTaskCard(task) {
           </div>
           ` : ''}
           <p class="title is-6 ${statusColor} mb-1" style="margin-bottom: 0.25rem; flex: 1;">${task.title}</p>
-          <p class="subtitle is-7 text-muted" style="margin-bottom: 0.25rem;">${task.projectName}</p>
+          ${task.priority ? `
+            <span class="priority-tag" style="display: inline-block; padding: 0.125rem 0.5rem; border-radius: 4px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; background: #f5f5f5; color: #666;">${task.priority}</span>
+          ` : ''}
         </div>
         ${task.description ? `<p class="text-secondary is-size-7 mb-2" style="margin-bottom: 0.5rem; margin-top: 0.5rem;">${stripHtmlAndTruncate(task.description, 100)}</p>` : ''}
-        ${task.priority ? `
-          <span class="priority-tag" style="display: inline-block; padding: 0.125rem 0.5rem; border-radius: 4px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; margin-right: 0.5rem; ${
-            task.priority === 'urgent' ? 'background: #ff4757; color: white;' :
-            task.priority === 'high' ? 'background: #ff6b6b; color: white;' :
-            task.priority === 'medium' ? 'background: #ffa502; color: white;' :
-            'background: #1e90ff; color: white;'
-          }">${task.priority}</span>
-        ` : ''}
+        <p class="subtitle is-7" style="margin-bottom: 0.25rem; display: inline-block; padding: 0.125rem 0.5rem; border-radius: 4px; background: ${projectColor}; color: white;">${task.projectName}</p>
         ${task.sessionRunning ? '<span class="status-tag running clickable-status" onclick="event.stopPropagation(); openTaskTerminalLogs(\'' + task.id + '\')"><i class="bx bx-loader-alt bx-spin" style="margin-right: 4px;"></i>Session Running</span>' : ''}
       </div>
       <footer class="card-footer">
