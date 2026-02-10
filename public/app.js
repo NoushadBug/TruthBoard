@@ -387,7 +387,8 @@ const state = {
     taskId: null,
     isConnected: false,
     inactivityTimer: null,
-    supervisionToast: null
+    supervisionToast: null,
+    isWaitingForInput: false
   },
   quill: {
     editor: null
@@ -597,6 +598,13 @@ function closeModal(id) {
     }
     state.xterm.isConnected = false;
     state.xterm.taskId = null;
+
+    // Clear inactivity timer and supervision toast
+    clearTerminalInactivityTimer();
+    if (state.xterm.supervisionToast) {
+      state.xterm.supervisionToast.remove();
+      state.xterm.supervisionToast = null;
+    }
 
     // Dispose xterm terminal to free memory
     if (state.xterm.terminal) {
@@ -2335,6 +2343,10 @@ function clearTerminalInactivityTimer() {
     clearTimeout(state.xterm.inactivityTimer);
     state.xterm.inactivityTimer = null;
   }
+  // Clear waiting flag
+  state.xterm.isWaitingForInput = false;
+  // Update session status badge immediately
+  updateTaskDetailSessionStatus();
 }
 
 // Reset the inactivity timer - called when new terminal output arrives
@@ -2352,11 +2364,14 @@ function resetTerminalInactivityTimer() {
   state.xterm.inactivityTimer = setTimeout(() => {
     // Only show if terminal is still connected
     if (state.xterm.isConnected) {
+      state.xterm.isWaitingForInput = true;
       state.xterm.supervisionToast = showToast(
         'Agent is waiting for your supervision - check the terminal',
         'warning',
         { duration: 0, persistent: true }
       );
+      // Update session status badge immediately
+      updateTaskDetailSessionStatus();
     }
   }, 2000);
 }
@@ -2493,6 +2508,14 @@ async function connectInteractiveTerminal() {
 
           // Reset the inactivity timer - we received new output
           resetTerminalInactivityTimer();
+        } else if (msg.type === 'session_status') {
+          // Update session status from server
+          debugLog('Session status update:', msg);
+          // Update the task's sessionRunning state locally
+          if (state.taskDetail.task && msg.taskId === state.taskDetail.taskId) {
+            state.taskDetail.task.sessionRunning = msg.running;
+            updateTaskDetailSessionStatus();
+          }
         } else if (msg.type === 'exit') {
           state.xterm.terminal.write('\r\n\x1b[1;33m' + msg.data + '\x1b[0m\r\n');
           state.xterm.isConnected = false;
@@ -2649,6 +2672,47 @@ function startTaskDetailPolling() {
       }
     }
   }, 60000)); // 1 minute
+
+  // Initial session status update (client-side only, no server polling)
+  updateTaskDetailSessionStatus();
+}
+
+// Update session status badge in task detail modal (client-side only, no API call)
+function updateTaskDetailSessionStatus() {
+  if (!state.taskDetail.taskId) return;
+
+  const sessionSection = document.getElementById('taskDetailSessionSection');
+  const sessionStatusEl = document.getElementById('taskDetailSessionStatus');
+  if (!sessionSection || !sessionStatusEl) return;
+
+  // Use the stored task's sessionRunning status (from board data)
+  const isSessionRunning = state.taskDetail.task?.sessionRunning || false;
+
+  if (isSessionRunning) {
+    sessionSection.style.display = 'block';
+
+    // Check if terminal is waiting for input (client-side detection)
+    const isTerminalTab = state.taskDetail.activeTab === 'logs';
+    const isWaiting = state.xterm.isWaitingForInput && isTerminalTab && state.xterm.isConnected;
+
+    if (isWaiting) {
+      sessionStatusEl.innerHTML = `
+        <span class="tag is-warning is-light">
+          <i class="bx bx-loader-circle bx-spin" style="margin-right: 0.25rem;"></i>
+          Waiting for your input - check terminal
+        </span>
+      `;
+    } else {
+      sessionStatusEl.innerHTML = `
+        <span class="tag is-success is-light">
+          <i class="bx bx-circle" style="margin-right: 0.25rem; font-size: 0.5rem;"></i>
+          Session running
+        </span>
+      `;
+    }
+  } else {
+    sessionSection.style.display = 'none';
+  }
 }
 
 // Helper function to upload base64 images in HTML and replace with server URLs

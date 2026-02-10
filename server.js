@@ -111,9 +111,35 @@ function getRunningSessionsBatch() {
   }
 }
 
-function isSessionRunning(taskId) {
+// Get session status using best practice: tmux as source of truth, DB for metadata
+// This ensures consistency even if database becomes out of sync
+function getSessionStatus(taskId) {
+  // Check tmux (source of truth for process state)
   const runningSessions = getRunningSessionsBatch();
-  return runningSessions.has(taskId);
+  const tmuxRunning = runningSessions.has(taskId);
+
+  // Sync database to match tmux state
+  // This prevents inconsistencies from:
+  // - Server restarts
+  // - Manual tmux session manipulation
+  // - System reboots
+  try {
+    db.syncSessionStatus(taskId, tmuxRunning);
+  } catch (e) {
+    // Log but don't fail - tmux state is authoritative
+    console.error('[SESSION] Failed to sync session status to DB:', e);
+  }
+
+  return {
+    running: tmuxRunning,
+    // tmux is the source of truth for process state
+    source: 'tmux'
+  };
+}
+
+// Simple wrapper for backward compatibility
+function isSessionRunning(taskId) {
+  return getSessionStatus(taskId).running;
 }
 
 // Invalidate session status cache when sessions start/stop
@@ -602,6 +628,13 @@ wss.on('connection', (ws, req) => {
       ws.send(JSON.stringify({ type: 'output', data: data }));
     }
   });
+
+  // Send initial session status to client
+  ws.send(JSON.stringify({
+    type: 'session_status',
+    running: true,
+    taskId: taskId
+  }));
 
   ptyProcess.onExit(({ exitCode, signal }) => {
     if (ws.readyState === WebSocket.OPEN) {
@@ -1618,6 +1651,13 @@ app.post('/api/sessions/start', (req, res) => {
     });
     saveBoards(boards);
 
+    // Sync with database - tmux is the source of truth
+    try {
+      db.syncSessionStatus(taskId, true);
+    } catch (e) {
+      console.error('[SESSION] Failed to sync session start to DB:', e);
+    }
+
     res.json(result);
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -1644,6 +1684,13 @@ app.post('/api/sessions/stop', (req, res) => {
     });
   });
   saveBoards(boards);
+
+  // Sync with database - tmux is the source of truth
+  try {
+    db.syncSessionStatus(taskId, false);
+  } catch (e) {
+    console.error('[SESSION] Failed to sync session stop to DB:', e);
+  }
 
   res.json(result);
 });

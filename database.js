@@ -1,26 +1,21 @@
 // SQLite Database Module for TruthBoard
-// Handles all database operations using sql.js with enhanced reliability
+// Uses better-sqlite3 for optimal performance and reliability
 
 const fsSync = require('fs');
 const path = require('path');
-const Database = require('sql.js');
+const Database = require('better-sqlite3');
 const crypto = require('crypto');
 
 // Database file paths
 const DB_FILE = path.join(__dirname, 'data', 'truthboard.db');
 const JSON_BACKUP = path.join(__dirname, 'data', 'boards.json');
 const BACKUP_DIR = path.join(__dirname, 'data', 'backups');
-const LOCK_FILE = path.join(__dirname, 'data', 'db.lock');
 
 let db = null;
 let dbInitialized = false;
-let saveInProgress = false;
-let pendingSave = false;
-const SAVE_QUEUE = [];
-const MAX_QUEUE_SIZE = 100;
 
 // Initialize database connection
-async function initDatabase() {
+function initDatabase() {
   if (dbInitialized) return db;
 
   // Ensure data and backup directories exist
@@ -32,60 +27,53 @@ async function initDatabase() {
     fsSync.mkdirSync(BACKUP_DIR, { recursive: true });
   }
 
-  // Load or create database file with corruption recovery
-  let dbBuffer = null;
-  if (fsSync.existsSync(DB_FILE)) {
-    try {
-      dbBuffer = fsSync.readFileSync(DB_FILE);
+  // Open database with better-sqlite3 options
+  const dbOptions = {
+    // Enable WAL mode for better concurrency
+    // Note: WAL will be enabled after schema creation
+    verbose: process.env.SQLITE_DEBUG ? console.log : null
+  };
 
-      // Verify database integrity
-      if (!isValidDatabase(dbBuffer)) {
-        console.warn('[DATABASE] Database file appears corrupted, attempting recovery...');
-        const recovered = await recoverFromCorruption();
-        if (recovered) {
-          dbBuffer = recovered;
-        } else {
-          console.error('[DATABASE] Recovery failed, creating new database');
-          dbBuffer = null;
-        }
+  try {
+    db = new Database(DB_FILE, dbOptions);
+
+    // Enable WAL mode for better performance (allows readers during writes)
+    db.pragma('journal_mode = WAL');
+
+    // Set synchronous mode to NORMAL for better performance while still being safe
+    db.pragma('synchronous = NORMAL');
+
+    // Increase cache size for better performance (default is usually 2000 pages)
+    db.pragma('cache_size = -64000'); // 64MB cache
+
+    // Set memory mapping for better performance on systems with enough RAM
+    db.pragma('mmap_size = 30000000000'); // 30GB max mmap
+
+    // Enable foreign keys
+    db.pragma('foreign_keys = ON');
+
+  } catch (e) {
+    if (e.code === 'SQLITE_CANTOPEN' || e.message.includes('database is closed')) {
+      console.warn('[DATABASE] Database file appears corrupted, creating new database...');
+      // Rename corrupted file
+      if (fsSync.existsSync(DB_FILE)) {
+        const corruptBackup = path.join(BACKUP_DIR, `corrupt-${Date.now()}.db`);
+        fsSync.renameSync(DB_FILE, corruptBackup);
       }
-    } catch (e) {
-      console.error('[DATABASE] Failed to read database file:', e);
-      // Attempt recovery
-      const recovered = await recoverFromCorruption();
-      dbBuffer = recovered;
+      // Try creating new database
+      db = new Database(DB_FILE, dbOptions);
+      db.pragma('journal_mode = WAL');
+      db.pragma('synchronous = NORMAL');
+      db.pragma('foreign_keys = ON');
+    } else {
+      throw e;
     }
   }
 
-  // sql.js returns a Promise for the SQL object
-  const SQL = await Database();
+  // Create schema if needed
+  createSchema();
 
-  // Create database instance
-  if (dbBuffer) {
-    try {
-      db = new SQL.Database(dbBuffer);
-      // Run integrity check
-      const integrityResult = db.exec("PRAGMA integrity_check");
-      if (integrityResult.length > 0 && integrityResult[0].values[0][0] !== 'ok') {
-        throw new Error('Database integrity check failed: ' + integrityResult[0].values[0][0]);
-      }
-    } catch (e) {
-      console.error('[DATABASE] Failed to load database:', e);
-      // Try recovery or create new
-      const recovered = await recoverFromCorruption();
-      if (recovered) {
-        db = new SQL.Database(recovered);
-      } else {
-        db = new SQL.Database();
-        createSchema();
-      }
-    }
-  } else {
-    db = new SQL.Database();
-    createSchema();
-  }
-
-  // Run migrations for existing databases too
+  // Run migrations
   runMigrations();
 
   dbInitialized = true;
@@ -97,189 +85,21 @@ async function initDatabase() {
     });
   }, 5 * 60 * 1000);
 
+  // Set up periodic WAL checkpoint (every 10 minutes) to prevent WAL file growth
+  setInterval(() => {
+    try {
+      db.pragma('wal_checkpoint(PASSIVE)');
+      debugLog('[DATABASE] WAL checkpoint completed');
+    } catch (e) {
+      debugError('[DATABASE] WAL checkpoint failed:', e);
+    }
+  }, 10 * 60 * 1000);
+
   return db;
-}
-
-// Check if database buffer is valid
-function isValidDatabase(buffer) {
-  if (!buffer || buffer.length < 100) return false;
-
-  // SQLite database header starts with "SQLite format 3"
-  const header = buffer.toString('utf8', 0, 15);
-  return header === 'SQLite format 3';
-}
-
-// Recover database from corruption
-async function recoverFromCorruption() {
-  console.log('[DATABASE] Attempting database recovery...');
-
-  // Try latest backup
-  const latestBackup = getLatestBackup();
-  if (latestBackup) {
-    try {
-      console.log('[DATABASE] Restoring from latest backup:', latestBackup);
-      const backupBuffer = fsSync.readFileSync(latestBackup);
-      if (isValidDatabase(backupBuffer)) {
-        // Copy backup to main database
-        fsSync.writeFileSync(DB_FILE, backupBuffer);
-        return backupBuffer;
-      }
-    } catch (e) {
-      console.error('[DATABASE] Failed to restore from backup:', e);
-    }
-  }
-
-  // Try to recover from JSON
-  if (fsSync.existsSync(JSON_BACKUP)) {
-    try {
-      console.log('[DATABASE] Migrating from JSON backup...');
-      // Clear corrupted database file
-      if (fsSync.existsSync(DB_FILE)) {
-        const corruptBackup = path.join(BACKUP_DIR, `corrupt-${Date.now()}.db`);
-        fsSync.renameSync(DB_FILE, corruptBackup);
-      }
-      return null; // Signal to recreate from JSON
-    } catch (e) {
-      console.error('[DATABASE] JSON recovery failed:', e);
-    }
-  }
-
-  return null;
-}
-
-// Get latest backup file
-function getLatestBackup() {
-  if (!fsSync.existsSync(BACKUP_DIR)) return null;
-
-  const backups = fsSync.readdirSync(BACKUP_DIR)
-    .filter(f => f.endsWith('.db'))
-    .map(f => path.join(BACKUP_DIR, f))
-    .sort((a, b) => {
-      const statA = fsSync.statSync(a);
-      const statB = fsSync.statSync(b);
-      return statB.mtimeMs - statA.mtimeMs;
-    });
-
-  return backups.length > 0 ? backups[0] : null;
-}
-
-// Create database backup
-async function createBackup(type = 'manual') {
-  if (!db || !dbInitialized) {
-    throw new Error('Database not initialized');
-  }
-
-  try {
-    // Export current database
-    const data = db.export();
-    const buffer = Buffer.from(data);
-
-    // Create backup filename with timestamp
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const backupFile = path.join(BACKUP_DIR, `${type}-backup-${timestamp}.db`);
-
-    // Write backup
-    fsSync.writeFileSync(backupFile, buffer);
-
-    // Keep only last 10 backups of each type to prevent disk bloat
-    const backups = fsSync.readdirSync(BACKUP_DIR)
-      .filter(f => f.startsWith(`${type}-backup-`) && f.endsWith('.db'))
-      .map(f => ({
-        name: f,
-        path: path.join(BACKUP_DIR, f),
-        mtime: fsSync.statSync(path.join(BACKUP_DIR, f)).mtimeMs
-      }))
-      .sort((a, b) => b.mtime - a.mtime);
-
-    // Remove old backups beyond the limit
-    if (backups.length > 10) {
-      for (const old of backups.slice(10)) {
-        fsSync.unlinkSync(old.path);
-      }
-    }
-
-    console.log(`[DATABASE] Created ${type} backup: ${backupFile}`);
-    return backupFile;
-  } catch (e) {
-    console.error('[DATABASE] Backup failed:', e);
-    throw e;
-  }
-}
-
-// Restore database from backup
-async function restoreFromBackup(backupFile) {
-  if (!fsSync.existsSync(backupFile)) {
-    throw new Error('Backup file not found: ' + backupFile);
-  }
-
-  try {
-    // Close existing database
-    if (db) {
-      try {
-        db.close();
-      } catch (e) {
-        // Ignore close errors
-      }
-    }
-
-    // Read backup
-    const backupBuffer = fsSync.readFileSync(backupFile);
-
-    if (!isValidDatabase(backupBuffer)) {
-      throw new Error('Backup file is corrupted');
-    }
-
-    // Create backup of current state before restoring
-    if (fsSync.existsSync(DB_FILE)) {
-      const currentBackup = path.join(BACKUP_DIR, `pre-restore-${Date.now()}.db`);
-      fsSync.copyFileSync(DB_FILE, currentBackup);
-    }
-
-    // Restore
-    const SQL = await Database();
-    db = new SQL.Database(backupBuffer);
-
-    // Verify integrity
-    const integrityResult = db.exec("PRAGMA integrity_check");
-    if (integrityResult.length > 0 && integrityResult[0].values[0][0] !== 'ok') {
-      throw new Error('Restored database failed integrity check');
-    }
-
-    // Write to main file
-    fsSync.writeFileSync(DB_FILE, backupBuffer);
-
-    console.log(`[DATABASE] Restored from backup: ${backupFile}`);
-    return true;
-  } catch (e) {
-    console.error('[DATABASE] Restore failed:', e);
-    throw e;
-  }
-}
-
-// List available backups
-function listBackups() {
-  if (!fsSync.existsSync(BACKUP_DIR)) return [];
-
-  return fsSync.readdirSync(BACKUP_DIR)
-    .filter(f => f.endsWith('.db'))
-    .map(f => {
-      const fullPath = path.join(BACKUP_DIR, f);
-      const stat = fsSync.statSync(fullPath);
-      return {
-        name: f,
-        path: fullPath,
-        size: stat.size,
-        created: stat.mtime
-      };
-    })
-    .sort((a, b) => b.created - a.created);
 }
 
 // Create database schema
 function createSchema() {
-  // Enable foreign keys
-  db.exec('PRAGMA foreign_keys = ON');
-
   // Boards table
   db.exec(`
     CREATE TABLE IF NOT EXISTS boards (
@@ -350,7 +170,7 @@ function createSchema() {
   db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_status_order ON tasks(status, "order")');
   db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_project_status ON tasks(project_id, status)');
 
-  // Session info table
+  // Session info table - stores metadata only, actual state from tmux
   db.exec(`
     CREATE TABLE IF NOT EXISTS session_info (
       task_id TEXT PRIMARY KEY,
@@ -370,20 +190,6 @@ function createSchema() {
       value TEXT
     )
   `);
-
-  // Migration: Add order column to tasks table if not exists
-  try {
-    // Check if order column exists
-    const columns = runQuery("PRAGMA table_info(tasks)");
-    const hasOrderColumn = columns.some(col => col.name === 'order');
-    if (!hasOrderColumn) {
-      console.log('[DATABASE] Adding order column to tasks table...');
-      db.exec('ALTER TABLE tasks ADD COLUMN "order" INTEGER DEFAULT 0');
-      console.log('[DATABASE] Migration complete: order column added');
-    }
-  } catch (e) {
-    console.error('[DATABASE] Migration failed:', e);
-  }
 }
 
 // Run migrations on existing database
@@ -392,7 +198,7 @@ function runMigrations() {
 
   // Migration: Add order column to tasks table if not exists
   try {
-    const columns = runQuery("PRAGMA table_info(tasks)");
+    const columns = db.pragma('table_info(tasks)');
     const hasOrderColumn = columns.some(col => col.name === 'order');
     if (!hasOrderColumn) {
       console.log('[DATABASE] Adding order column to tasks table...');
@@ -403,172 +209,164 @@ function runMigrations() {
     }
 
     // Create performance indexes if they don't exist
-    try {
-      const indexes = runQuery("PRAGMA index_list(tasks)");
-      const indexNames = new Set(indexes.map(i => i.name));
+    const indexes = db.pragma('index_list(tasks)');
+    const indexNames = new Set(indexes.map(i => i.name));
 
-      const requiredIndexes = [
-        'idx_tasks_order',
-        'idx_tasks_status_order',
-        'idx_tasks_project_status'
-      ];
+    const requiredIndexes = [
+      'idx_tasks_order',
+      'idx_tasks_status_order',
+      'idx_tasks_project_status'
+    ];
 
-      for (const indexName of requiredIndexes) {
-        if (!indexNames.has(indexName)) {
-          console.log('[DATABASE] Creating index:', indexName);
-          if (indexName === 'idx_tasks_order') {
-            db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_order ON tasks("order")');
-          } else if (indexName === 'idx_tasks_status_order') {
-            db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_status_order ON tasks(status, "order")');
-          } else if (indexName === 'idx_tasks_project_status') {
-            db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_project_status ON tasks(project_id, status)');
-          }
+    for (const indexName of requiredIndexes) {
+      if (!indexNames.has(indexName)) {
+        console.log('[DATABASE] Creating index:', indexName);
+        if (indexName === 'idx_tasks_order') {
+          db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_order ON tasks("order")');
+        } else if (indexName === 'idx_tasks_status_order') {
+          db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_status_order ON tasks(status, "order")');
+        } else if (indexName === 'idx_tasks_project_status') {
+          db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_project_status ON tasks(project_id, status)');
         }
       }
-    } catch (e) {
-      console.error('[DATABASE] Index creation failed:', e);
     }
   } catch (e) {
     console.error('[DATABASE] Migration failed:', e);
   }
 }
 
-// Save database to file with queued writes and error recovery
-async function saveDatabase() {
-  if (!db) {
+// Create database backup
+async function createBackup(type = 'manual') {
+  if (!db || !dbInitialized) {
     throw new Error('Database not initialized');
   }
 
-  // If a save is already in progress, queue this one
-  if (saveInProgress) {
-    if (SAVE_QUEUE.length < MAX_QUEUE_SIZE) {
-      return new Promise((resolve, reject) => {
-        SAVE_QUEUE.push({ resolve, reject });
-      });
-    } else {
-      console.warn('[DATABASE] Save queue full, dropping request');
-      return Promise.reject(new Error('Save queue full'));
-    }
-  }
-
-  saveInProgress = true;
-
   try {
-    // Export database
-    const data = db.export();
-    const buffer = Buffer.from(data);
+    // Checkpoint WAL to ensure all data is in main file
+    db.pragma('wal_checkpoint(TRUNCATE)');
 
-    // Create atomic write: write to temp file first, then rename
-    const tempFile = DB_FILE + '.tmp';
-    fsSync.writeFileSync(tempFile, buffer);
+    // Create backup filename with timestamp
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const backupFile = path.join(BACKUP_DIR, `${type}-backup-${timestamp}.db`);
 
-    // Verify temp file was written correctly
-    const verifyBuffer = fsSync.readFileSync(tempFile);
-    if (verifyBuffer.length !== buffer.length) {
-      throw new Error('Database write verification failed');
+    // Copy database file
+    fsSync.copyFileSync(DB_FILE, backupFile);
+
+    // Also copy WAL file if it exists (for complete backup)
+    const walFile = DB_FILE + '-wal';
+    const backupWal = backupFile + '-wal';
+    if (fsSync.existsSync(walFile)) {
+      fsSync.copyFileSync(walFile, backupWal);
     }
 
-    // Atomic rename (replaces existing file if it exists)
-    fsSync.renameSync(tempFile, DB_FILE);
-
-    // On save success, process next queued save
-    const next = SAVE_QUEUE.shift();
-    if (next) {
-      saveInProgress = false;
-      return saveDatabase().then(next.resolve).catch(next.reject);
-    } else {
-      saveInProgress = false;
-      return true;
+    // Copy SHM file if it exists
+    const shmFile = DB_FILE + '-shm';
+    const backupShm = backupFile + '-shm';
+    if (fsSync.existsSync(shmFile)) {
+      fsSync.copyFileSync(shmFile, backupShm);
     }
+
+    // Keep only last 10 backups of each type to prevent disk bloat
+    const backups = fsSync.readdirSync(BACKUP_DIR)
+      .filter(f => f.startsWith(`${type}-backup-`) && f.endsWith('.db'))
+      .map(f => ({
+        name: f,
+        path: path.join(BACKUP_DIR, f),
+        mtime: fsSync.statSync(path.join(BACKUP_DIR, f)).mtimeMs
+      }))
+      .sort((a, b) => b.mtime - a.mtime);
+
+    // Remove old backups beyond the limit
+    if (backups.length > 10) {
+      for (const old of backups.slice(10)) {
+        fsSync.unlinkSync(old.path);
+        // Also remove associated WAL and SHM files
+        const oldWal = old.path + '-wal';
+        const oldShm = old.path + '-shm';
+        if (fsSync.existsSync(oldWal)) fsSync.unlinkSync(oldWal);
+        if (fsSync.existsSync(oldShm)) fsSync.unlinkSync(oldShm);
+      }
+    }
+
+    console.log(`[DATABASE] Created ${type} backup: ${backupFile}`);
+    return backupFile;
   } catch (e) {
-    console.error('[DATABASE] Save failed:', e);
-
-    // Try to create emergency backup
-    try {
-      const data = db.export();
-      const buffer = Buffer.from(data);
-      const emergencyFile = path.join(BACKUP_DIR, `emergency-${Date.now()}.db`);
-      fsSync.writeFileSync(emergencyFile, buffer);
-      console.log('[DATABASE] Created emergency backup:', emergencyFile);
-    } catch (backupErr) {
-      console.error('[DATABASE] Emergency backup also failed:', backupErr);
-    }
-
-    // Process next in queue even if this failed
-    const next = SAVE_QUEUE.shift();
-    if (next) {
-      saveInProgress = false;
-      return saveDatabase().then(next.resolve).catch(next.reject);
-    } else {
-      saveInProgress = false;
-    }
-
+    console.error('[DATABASE] Backup failed:', e);
     throw e;
   }
 }
 
-// Flush save queue (call before shutdown)
-async function flushSaveQueue() {
-  while (SAVE_QUEUE.length > 0) {
-    await saveDatabase();
+// Restore database from backup
+async function restoreFromBackup(backupFile) {
+  if (!fsSync.existsSync(backupFile)) {
+    throw new Error('Backup file not found: ' + backupFile);
+  }
+
+  try {
+    // Close existing database
+    if (db) {
+      db.close();
+      db = null;
+      dbInitialized = false;
+    }
+
+    // Create backup of current state before restoring
+    if (fsSync.existsSync(DB_FILE)) {
+      const currentBackup = path.join(BACKUP_DIR, `pre-restore-${Date.now()}.db`);
+      fsSync.copyFileSync(DB_FILE, currentBackup);
+      const currentWal = DB_FILE + '-wal';
+      const currentShm = DB_FILE + '-shm';
+      if (fsSync.existsSync(currentWal)) {
+        fsSync.copyFileSync(currentWal, currentBackup + '-wal');
+      }
+      if (fsSync.existsSync(currentShm)) {
+        fsSync.copyFileSync(currentShm, currentBackup + '-shm');
+      }
+    }
+
+    // Restore backup
+    fsSync.copyFileSync(backupFile, DB_FILE);
+
+    // Restore WAL and SHM if they exist
+    const backupWal = backupFile + '-wal';
+    const backupShm = backupFile + '-shm';
+    const targetWal = DB_FILE + '-wal';
+    const targetShm = DB_FILE + '-shm';
+
+    if (fsSync.existsSync(backupWal)) {
+      fsSync.copyFileSync(backupWal, targetWal);
+    }
+    if (fsSync.existsSync(backupShm)) {
+      fsSync.copyFileSync(backupShm, targetShm);
+    }
+
+    console.log(`[DATABASE] Restored from backup: ${backupFile}`);
+
+    // Reinitialize database
+    return initDatabase();
+  } catch (e) {
+    console.error('[DATABASE] Restore failed:', e);
+    throw e;
   }
 }
 
-// Helper function to run SQL and get results
-function runQuery(sql, params = []) {
-  let stmt = null;
-  try {
-    stmt = db.prepare(sql);
-    if (params.length > 0) {
-      stmt.bind(params);
-    }
-    const results = [];
-    while (stmt.step()) {
-      const row = stmt.getAsObject();
-      results.push(row);
-    }
-    return results;
-  } catch (e) {
-    console.error('[DATABASE] Query error:', sql, e);
-    return [];
-  } finally {
-    // Always free the statement, even if error occurred
-    if (stmt) {
-      try {
-        stmt.free();
-      } catch (e) {
-        // Ignore free errors
-      }
-    }
-  }
-}
+// List available backups
+function listBackups() {
+  if (!fsSync.existsSync(BACKUP_DIR)) return [];
 
-// Helper function to run SQL without results (INSERT, UPDATE, DELETE)
-function runExec(sql, params = []) {
-  let stmt = null;
-  try {
-    if (params.length > 0) {
-      stmt = db.prepare(sql);
-      stmt.bind(params);
-      stmt.step();
-      return true;
-    } else {
-      db.exec(sql);
-      return true;
-    }
-  } catch (e) {
-    console.error('[DATABASE] Exec error:', sql, e);
-    return false;
-  } finally {
-    // Always free the statement, even if error occurred
-    if (stmt) {
-      try {
-        stmt.free();
-      } catch (e) {
-        // Ignore free errors
-      }
-    }
-  }
+  return fsSync.readdirSync(BACKUP_DIR)
+    .filter(f => f.endsWith('.db'))
+    .map(f => {
+      const fullPath = path.join(BACKUP_DIR, f);
+      const stat = fsSync.statSync(fullPath);
+      return {
+        name: f,
+        path: fullPath,
+        size: stat.size,
+        created: stat.mtime
+      };
+    })
+    .sort((a, b) => b.created - a.created);
 }
 
 // ============================================
@@ -576,24 +374,26 @@ function runExec(sql, params = []) {
 // ============================================
 
 function getAllBoards() {
-  return runQuery('SELECT * FROM boards ORDER BY created_at DESC');
+  const stmt = db.prepare('SELECT * FROM boards ORDER BY created_at DESC');
+  return stmt.all();
 }
 
 function getBoardById(id) {
-  const results = runQuery('SELECT * FROM boards WHERE id = ?', [id]);
-  if (results.length > 0) {
-    const board = results[0];
-    board.active = board.active === 1;
-    return board;
+  const stmt = db.prepare('SELECT * FROM boards WHERE id = ?');
+  const row = stmt.get(id);
+  if (row) {
+    row.active = row.active === 1;
+    return row;
   }
   return null;
 }
 
 function createBoard(board) {
-  runExec(`
+  const insert = db.prepare(`
     INSERT INTO boards (id, name, description, created_at, active)
     VALUES (?, ?, ?, ?, 0)
-  `, [board.id, board.name, board.description || '', board.createdAt]);
+  `);
+  insert.run(board.id, board.name, board.description || '', board.createdAt);
 
   // Create default columns
   const columns = board.columns || [
@@ -602,69 +402,75 @@ function createBoard(board) {
     { id: 'done', name: 'Done', color: 'darkseagreen' }
   ];
 
-  columns.forEach((col, index) => {
-    runExec(`
-      INSERT INTO board_columns (id, board_id, column_id, name, color, position)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `, [`${board.id}-${col.id}`, board.id, col.id, col.name, col.color, index]);
-  });
+  const insertCol = db.prepare(`
+    INSERT INTO board_columns (id, board_id, column_id, name, color, position)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
 
-  saveDatabase();
+  const insertMany = db.transaction((cols) => {
+    for (const col of cols) {
+      insertCol.run(`${board.id}-${col.id}`, board.id, col.id, col.name, col.color, cols.indexOf(col));
+    }
+  });
+  insertMany(columns);
+
   return board;
 }
 
 function updateBoard(id, updates) {
-  const setParts = [];
+  const parts = [];
   const params = [];
 
   if (updates.name !== undefined) {
-    setParts.push('name = ?');
+    parts.push('name = ?');
     params.push(updates.name);
   }
   if (updates.description !== undefined) {
-    setParts.push('description = ?');
+    parts.push('description = ?');
     params.push(updates.description || '');
   }
   if (updates.active !== undefined) {
-    setParts.push('active = ?');
+    parts.push('active = ?');
     params.push(updates.active ? 1 : 0);
   }
 
-  if (setParts.length > 0) {
+  if (parts.length > 0) {
     params.push(id);
-    runExec(`UPDATE boards SET ${setParts.join(', ')} WHERE id = ?`, params);
-    saveDatabase();
+    const stmt = db.prepare(`UPDATE boards SET ${parts.join(', ')} WHERE id = ?`);
+    stmt.run(...params);
   }
 
   return getBoardById(id);
 }
 
 function deleteBoard(id) {
-  runExec('DELETE FROM boards WHERE id = ?', [id]);
-  saveDatabase();
+  const stmt = db.prepare('DELETE FROM boards WHERE id = ?');
+  stmt.run(id);
 }
 
 function setActiveBoard(boardId) {
-  // Clear all active flags
-  runExec('UPDATE boards SET active = 0');
-  // Set new active board
-  if (boardId) {
-    runExec('UPDATE boards SET active = 1 WHERE id = ?', [boardId]);
-  }
-  // Also save to app_settings
-  runExec("DELETE FROM app_settings WHERE key = 'activeBoard'");
-  if (boardId) {
-    runExec("INSERT INTO app_settings (key, value) VALUES ('activeBoard', ?)", [boardId]);
-  }
-  saveDatabase();
+  // Use transaction for atomicity
+  const setActive = db.transaction(() => {
+    // Clear all active flags
+    db.prepare('UPDATE boards SET active = 0').run();
+    // Set new active board
+    if (boardId) {
+      db.prepare('UPDATE boards SET active = 1 WHERE id = ?').run(boardId);
+    }
+    // Also save to app_settings
+    db.prepare("DELETE FROM app_settings WHERE key = 'activeBoard'").run();
+    if (boardId) {
+      db.prepare("INSERT INTO app_settings (key, value) VALUES ('activeBoard', ?)").run(boardId);
+    }
+  });
+
+  setActive();
 }
 
 function getActiveBoard() {
-  const results = runQuery("SELECT value FROM app_settings WHERE key = 'activeBoard'");
-  if (results.length > 0) {
-    return results[0].value;
-  }
-  return null;
+  const stmt = db.prepare("SELECT value FROM app_settings WHERE key = 'activeBoard'");
+  const row = stmt.get();
+  return row ? row.value : null;
 }
 
 // ============================================
@@ -672,11 +478,11 @@ function getActiveBoard() {
 // ============================================
 
 function getBoardColumns(boardId) {
-  const results = runQuery(
-    'SELECT column_id, name, color, position FROM board_columns WHERE board_id = ? ORDER BY position',
-    [boardId]
+  const stmt = db.prepare(
+    'SELECT column_id, name, color, position FROM board_columns WHERE board_id = ? ORDER BY position'
   );
-  return results.map(row => ({
+  const rows = stmt.all(boardId);
+  return rows.map(row => ({
     id: row.column_id,
     name: row.name,
     color: row.color
@@ -684,16 +490,20 @@ function getBoardColumns(boardId) {
 }
 
 function updateBoardColumns(boardId, columns) {
-  // Delete existing columns
-  runExec('DELETE FROM board_columns WHERE board_id = ?', [boardId]);
-  // Insert new columns
-  columns.forEach((col, index) => {
-    runExec(`
+  const updateCols = db.transaction((cols) => {
+    // Delete existing columns
+    db.prepare('DELETE FROM board_columns WHERE board_id = ?').run(boardId);
+    // Insert new columns
+    const insert = db.prepare(`
       INSERT INTO board_columns (id, board_id, column_id, name, color, position)
       VALUES (?, ?, ?, ?, ?, ?)
-    `, [`${boardId}-${col.id}`, boardId, col.id, col.name, col.color, index]);
+    `);
+    for (const col of cols) {
+      insert.run(`${boardId}-${col.id}`, boardId, col.id, col.name, col.color, cols.indexOf(col));
+    }
   });
-  saveDatabase();
+
+  updateCols(columns);
 }
 
 // ============================================
@@ -701,44 +511,45 @@ function updateBoardColumns(boardId, columns) {
 // ============================================
 
 function getBoardProjects(boardId) {
-  return runQuery('SELECT * FROM projects WHERE board_id = ? ORDER BY created_at', [boardId]);
+  const stmt = db.prepare('SELECT * FROM projects WHERE board_id = ? ORDER BY created_at');
+  return stmt.all(boardId);
 }
 
 function createProject(project) {
-  runExec(`
+  const stmt = db.prepare(`
     INSERT INTO projects (id, board_id, name, path, created_at)
     VALUES (?, ?, ?, ?, ?)
-  `, [project.id, project.board_id, project.name, project.path, project.createdAt]);
-  saveDatabase();
+  `);
+  stmt.run(project.id, project.board_id, project.name, project.path, project.createdAt);
   return project;
 }
 
 function updateProject(id, updates) {
-  const setParts = [];
+  const parts = [];
   const params = [];
 
   if (updates.name !== undefined) {
-    setParts.push('name = ?');
+    parts.push('name = ?');
     params.push(updates.name);
   }
   if (updates.path !== undefined) {
-    setParts.push('path = ?');
+    parts.push('path = ?');
     params.push(updates.path);
   }
 
-  if (setParts.length > 0) {
+  if (parts.length > 0) {
     params.push(id);
-    runExec(`UPDATE projects SET ${setParts.join(', ')} WHERE id = ?`, params);
-    saveDatabase();
+    const stmt = db.prepare(`UPDATE projects SET ${parts.join(', ')} WHERE id = ?`);
+    stmt.run(...params);
   }
 
-  const results = runQuery('SELECT * FROM projects WHERE id = ?', [id]);
-  return results.length > 0 ? results[0] : null;
+  const stmt = db.prepare('SELECT * FROM projects WHERE id = ?');
+  return stmt.get(id);
 }
 
 function deleteProject(id) {
-  runExec('DELETE FROM projects WHERE id = ?', [id]);
-  saveDatabase();
+  const stmt = db.prepare('DELETE FROM projects WHERE id = ?');
+  stmt.run(id);
 }
 
 // ============================================
@@ -746,19 +557,29 @@ function deleteProject(id) {
 // ============================================
 
 function getProjectTasks(projectId) {
-  const results = runQuery('SELECT * FROM tasks WHERE project_id = ? ORDER BY "order" ASC, created_at ASC', [projectId]);
-  return results.map(task => parseTaskRow(task));
+  const stmt = db.prepare('SELECT * FROM tasks WHERE project_id = ? ORDER BY "order" ASC, created_at ASC');
+  const rows = stmt.all(projectId);
+  return rows.map(task => parseTaskRow(task));
 }
 
 function getBoardTasks(boardId) {
-  const results = runQuery('SELECT * FROM tasks WHERE board_id = ? ORDER BY "order" ASC, created_at ASC', [boardId]);
-  return results.map(task => parseTaskRow(task));
+  const stmt = db.prepare(`
+    SELECT t.*, p.name as project_name, p.path as project_path
+    FROM tasks t
+    JOIN projects p ON t.project_id = p.id
+    WHERE t.board_id = ?
+    ORDER BY t."order" ASC, t.created_at ASC
+  `);
+  const rows = stmt.all(boardId);
+  return rows.map(task => parseTaskRow(task));
 }
 
 function parseTaskRow(task) {
   return {
     ...task,
     session_running: task.session_running === 1,
+    project_name: task.project_name,
+    project_path: task.project_path,
     ai_agent: task.ai_agent ? JSON.parse(task.ai_agent) : null,
     attachments: task.attachments ? JSON.parse(task.attachments) : [],
     test_cases: task.test_cases ? JSON.parse(task.test_cases) : [],
@@ -778,10 +599,12 @@ function stringifyTaskData(task) {
 function createTask(task) {
   const data = stringifyTaskData(task);
 
-  runExec(`
+  const stmt = db.prepare(`
     INSERT INTO tasks (id, board_id, project_id, title, description, status, session_running, ai_agent, attachments, priority, test_cases, subtasks, "order", created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `, [
+  `);
+
+  stmt.run(
     task.id,
     task.boardId,
     task.projectId,
@@ -796,144 +619,151 @@ function createTask(task) {
     data.subtasks,
     task.order || 0,
     task.createdAt
-  ]);
+  );
 
-  // Create session info
+  // Create session info if provided
   if (task.sessionInfo) {
-    runExec(`
+    const sessionStmt = db.prepare(`
       INSERT INTO session_info (task_id, session_name, session_started_at, session_pid, session_mode, last_activity)
       VALUES (?, ?, ?, ?, ?, ?)
-    `, [
+    `);
+    sessionStmt.run(
       task.id,
       task.sessionInfo.sessionName,
       task.sessionInfo.sessionStartedAt || null,
       task.sessionInfo.sessionPid || null,
       task.sessionInfo.sessionMode || 'tmux',
       task.sessionInfo.lastActivity || null
-    ]);
+    );
   }
 
-  saveDatabase();
   return task;
 }
 
 function updateTask(id, updates) {
-  const setParts = [];
+  const parts = [];
   const params = [];
 
   if (updates.title !== undefined) {
-    setParts.push('title = ?');
+    parts.push('title = ?');
     params.push(updates.title);
   }
   if (updates.description !== undefined) {
-    setParts.push('description = ?');
+    parts.push('description = ?');
     params.push(updates.description || '');
   }
   if (updates.status !== undefined) {
-    setParts.push('status = ?');
+    parts.push('status = ?');
     params.push(updates.status);
   }
   if (updates.sessionRunning !== undefined) {
-    setParts.push('session_running = ?');
+    parts.push('session_running = ?');
     params.push(updates.sessionRunning ? 1 : 0);
   }
   if (updates.priority !== undefined) {
-    setParts.push('priority = ?');
+    parts.push('priority = ?');
     params.push(updates.priority || '');
   }
   if (updates.aiAgent !== undefined) {
-    setParts.push('ai_agent = ?');
+    parts.push('ai_agent = ?');
     params.push(JSON.stringify(updates.aiAgent));
   }
   if (updates.attachments !== undefined) {
-    setParts.push('attachments = ?');
+    parts.push('attachments = ?');
     params.push(JSON.stringify(updates.attachments));
   }
   if (updates.testCases !== undefined) {
-    setParts.push('test_cases = ?');
+    parts.push('test_cases = ?');
     params.push(JSON.stringify(updates.testCases));
   }
   if (updates.subtasks !== undefined) {
-    setParts.push('subtasks = ?');
+    parts.push('subtasks = ?');
     params.push(JSON.stringify(updates.subtasks));
   }
   if (updates.order !== undefined) {
-    setParts.push('"order" = ?');
+    parts.push('"order" = ?');
     params.push(updates.order);
   }
 
-  if (setParts.length > 0) {
+  if (parts.length > 0) {
     params.push(id);
-    runExec(`UPDATE tasks SET ${setParts.join(', ')} WHERE id = ?`, params);
-    saveDatabase();
+    const stmt = db.prepare(`UPDATE tasks SET ${parts.join(', ')} WHERE id = ?`);
+    stmt.run(...params);
   }
 
   return getTaskById(id);
 }
 
 function deleteTask(id) {
-  runExec('DELETE FROM tasks WHERE id = ?', [id]);
-  saveDatabase();
+  const stmt = db.prepare('DELETE FROM tasks WHERE id = ?');
+  stmt.run(id);
 }
 
 // Update task order - takes an array of {id, order} objects
 function updateTasksOrder(taskOrders) {
   console.log('[DATABASE] Updating task order for', taskOrders.length, 'tasks');
 
-  // Use a transaction for atomicity
-  db.exec('BEGIN TRANSACTION');
-
-  try {
-    for (const item of taskOrders) {
-      runExec('UPDATE tasks SET "order" = ? WHERE id = ?', [item.order, item.id]);
+  const update = db.transaction((items) => {
+    const stmt = db.prepare('UPDATE tasks SET "order" = ? WHERE id = ?');
+    for (const item of items) {
+      stmt.run(item.order, item.id);
     }
-    db.exec('COMMIT');
-    saveDatabase();
-    console.log('[DATABASE] Task order updated successfully');
-  } catch (e) {
-    db.exec('ROLLBACK');
-    console.error('[DATABASE] Failed to update task order:', e);
-    throw e;
-  }
+  });
+
+  update(taskOrders);
+  console.log('[DATABASE] Task order updated successfully');
 }
 
 function getTaskById(id) {
-  const results = runQuery('SELECT * FROM tasks WHERE id = ?', [id]);
-  if (results.length > 0) {
-    const task = parseTaskRow(results[0]);
+  const stmt = db.prepare('SELECT * FROM tasks WHERE id = ?');
+  const task = stmt.get(id);
 
-    // Load session info
-    const sessionResults = runQuery('SELECT * FROM session_info WHERE task_id = ?', [id]);
-    if (sessionResults.length > 0) {
-      const s = sessionResults[0];
-      task.sessionInfo = {
-        sessionName: s.session_name,
-        sessionStartedAt: s.session_started_at,
-        sessionPid: s.session_pid,
-        sessionMode: s.session_mode,
-        lastActivity: s.last_activity
-      };
-    }
+  if (!task) return null;
 
-    return task;
+  const parsed = parseTaskRow(task);
+
+  // Load session info
+  const sessionStmt = db.prepare('SELECT * FROM session_info WHERE task_id = ?');
+  const sessionRow = sessionStmt.get(id);
+
+  if (sessionRow) {
+    parsed.sessionInfo = {
+      sessionName: sessionRow.session_name,
+      sessionStartedAt: sessionRow.session_started_at,
+      sessionPid: sessionRow.session_pid,
+      sessionMode: sessionRow.session_mode,
+      lastActivity: sessionRow.last_activity
+    };
+  } else {
+    // Ensure sessionInfo exists with default values
+    parsed.sessionInfo = {
+      sessionName: `truthB-${task.id}`,
+      sessionStartedAt: null,
+      sessionPid: null,
+      sessionMode: 'tmux',
+      lastActivity: null
+    };
   }
-  return null;
+
+  return parsed;
 }
 
 function updateTaskSessionInfo(taskId, sessionInfo) {
-  runExec('DELETE FROM session_info WHERE task_id = ?', [taskId]);
-  runExec(`
+  const deleteStmt = db.prepare('DELETE FROM session_info WHERE task_id = ?');
+  deleteStmt.run(taskId);
+
+  const insertStmt = db.prepare(`
     INSERT INTO session_info (task_id, session_name, session_started_at, session_pid, session_mode, last_activity)
     VALUES (?, ?, ?, ?, ?, ?)
-  `, [
+  `);
+  insertStmt.run(
     taskId,
     sessionInfo.sessionName,
     sessionInfo.sessionStartedAt || null,
     sessionInfo.sessionPid || null,
     sessionInfo.sessionMode || 'tmux',
     sessionInfo.lastActivity || null
-  ]);
-  saveDatabase();
+  );
 }
 
 // ============================================
@@ -942,52 +772,48 @@ function updateTaskSessionInfo(taskId, sessionInfo) {
 
 // Batch create multiple columns in a single transaction
 function batchCreateColumns(columns) {
-  db.exec('BEGIN TRANSACTION');
-  try {
-    columns.forEach((col, index) => {
-      runExec(`
-        INSERT INTO board_columns (id, board_id, column_id, name, color, position)
-        VALUES (?, ?, ?, ?, ?, ?)
-      `, [col.id, col.board_id, col.column_id, col.name, col.color, col.position || index]);
-    });
-    db.exec('COMMIT');
-    saveDatabase();
-  } catch (e) {
-    db.exec('ROLLBACK');
-    throw e;
-  }
+  const insert = db.prepare(`
+    INSERT INTO board_columns (id, board_id, column_id, name, color, position)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+
+  const insertMany = db.transaction((cols) => {
+    for (const col of cols) {
+      insert.run(col.id, col.board_id, col.column_id, col.name, col.color, col.position || cols.indexOf(col));
+    }
+  });
+
+  insertMany(columns);
 }
 
 // Batch create multiple projects in a single transaction
 function batchCreateProjects(projects) {
-  db.exec('BEGIN TRANSACTION');
-  try {
-    projects.forEach(proj => {
-      runExec(`
-        INSERT INTO projects (id, board_id, name, path, created_at)
-        VALUES (?, ?, ?, ?, ?)
-      `, [proj.id, proj.board_id, proj.name, proj.path, proj.createdAt]);
-    });
-    db.exec('COMMIT');
-    saveDatabase();
-  } catch (e) {
-    db.exec('ROLLBACK');
-    throw e;
-  }
+  const insert = db.prepare(`
+    INSERT INTO projects (id, board_id, name, path, created_at)
+    VALUES (?, ?, ?, ?, ?)
+  `);
+
+  const insertMany = db.transaction((projs) => {
+    for (const proj of projs) {
+      insert.run(proj.id, proj.board_id, proj.name, proj.path, proj.createdAt);
+    }
+  });
+
+  insertMany(projects);
 }
 
 // Batch create multiple tasks in a single transaction
 function batchCreateTasks(tasks) {
-  db.exec('BEGIN TRANSACTION');
-  try {
-    tasks.forEach(task => {
-      const taskStmt = `
-        INSERT INTO tasks (id, board_id, project_id, title, description, status,
-                          session_running, ai_agent, attachments, priority,
-                          test_cases, subtasks, "order", created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `;
-      runExec(taskStmt, [
+  const insert = db.prepare(`
+    INSERT INTO tasks (id, board_id, project_id, title, description, status,
+                      session_running, ai_agent, attachments, priority,
+                      test_cases, subtasks, "order", created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const insertMany = db.transaction((tsks) => {
+    for (const task of tsks) {
+      insert.run(
         task.id,
         task.boardId,
         task.projectId,
@@ -1002,58 +828,40 @@ function batchCreateTasks(tasks) {
         task.subtasks ? JSON.stringify(task.subtasks) : null,
         task.order || 0,
         task.createdAt
-      ]);
-    });
-    db.exec('COMMIT');
-    saveDatabase();
-  } catch (e) {
-    db.exec('ROLLBACK');
-    throw e;
-  }
+      );
+    }
+  });
+
+  insertMany(tasks);
 }
 
-// Batch update multiple tasks using a single prepared statement
+// Batch update multiple tasks using a single transaction
 function batchUpdateTasks(updates) {
-  // updates is array of {id, updates: {field: value, ...}}
-  // For SQLite, we need to execute individual UPDATEs but can batch in transaction
-  db.exec('BEGIN TRANSACTION');
-  try {
-    updates.forEach(({ id, updates }) => {
+  const updateMany = db.transaction((items) => {
+    for (const { id, updates: upd } of items) {
       const parts = [];
       const params = [];
-      for (const [key, value] of Object.entries(updates)) {
+      for (const [key, value] of Object.entries(upd)) {
         parts.push(`${key} = ?`);
         params.push(value);
       }
       if (parts.length > 0) {
         params.push(id);
-        runExec(`UPDATE tasks SET ${parts.join(', ')} WHERE id = ?`, params);
+        const stmt = db.prepare(`UPDATE tasks SET ${parts.join(', ')} WHERE id = ?`);
+        stmt.run(...params);
       }
-    });
-    db.exec('COMMIT');
-    saveDatabase();
-  } catch (e) {
-    db.exec('ROLLBACK');
-    throw e;
-  }
+    }
+  });
+
+  updateMany(updates);
 }
 
 // Get multiple tasks by IDs in a single query
 function getTasksByIds(taskIds) {
   if (taskIds.length === 0) return [];
   const placeholders = taskIds.map(() => '?').join(',');
-  return runQuery(`SELECT * FROM tasks WHERE id IN (${placeholders})`, taskIds);
-}
-
-// Get all tasks for a board in a single query (more efficient than per-project queries)
-function getBoardTasks(boardId) {
-  return runQuery(`
-    SELECT t.*, p.name as project_name, p.path as project_path
-    FROM tasks t
-    JOIN projects p ON t.project_id = p.id
-    WHERE t.board_id = ?
-    ORDER BY t."order" ASC, t.created_at ASC
-  `, [boardId]);
+  const stmt = db.prepare(`SELECT * FROM tasks WHERE id IN (${placeholders})`);
+  return stmt.all(...taskIds);
 }
 
 // ============================================
@@ -1092,7 +900,7 @@ function loadBoards() {
         }
 
         // Ensure aiAgent exists
-        if (!task.aiAgent) {
+        if (!task.ai_agent) {
           task.aiAgent = {
             autoStart: true,
             executor: 'CLAUDE_CODE',
@@ -1118,56 +926,64 @@ function loadBoards() {
 
 // Save boards from JSON format (used during migration)
 function saveBoardsFromJSON(boards) {
-  for (const board of boards) {
-    // Check if board exists
-    const existing = getBoardById(board.id);
-    if (!existing) {
-      createBoard(board);
-    }
+  const saveAll = db.transaction((brds) => {
+    for (const board of brds) {
+      // Check if board exists
+      const existing = getBoardById(board.id);
+      if (!existing) {
+        createBoard(board);
+      }
 
-    // Update columns
-    if (board.columns) {
-      updateBoardColumns(board.id, board.columns);
-    }
+      // Update columns
+      if (board.columns) {
+        updateBoardColumns(board.id, board.columns);
+      }
 
-    // Save projects
-    if (board.projects) {
-      for (const project of board.projects) {
-        // Check if project exists
-        const projResults = runQuery('SELECT id FROM projects WHERE id = ?', [project.id]);
-        if (projResults.length === 0) {
-          createProject({
-            id: project.id,
-            board_id: board.id,
-            name: project.name,
-            path: project.path,
-            createdAt: project.createdAt
-          });
-        }
+      // Save projects
+      if (board.projects) {
+        for (const project of board.projects) {
+          // Check if project exists
+          const projStmt = db.prepare('SELECT id FROM projects WHERE id = ?');
+          const projRow = projStmt.get(project.id);
 
-        // Save tasks
-        if (project.tasks) {
-          for (const task of project.tasks) {
-            // Check if task exists
-            const taskResults = runQuery('SELECT id FROM tasks WHERE id = ?', [task.id]);
-            if (taskResults.length === 0) {
-              createTask({
-                ...task,
-                boardId: board.id,
-                projectId: project.id
-              });
-            } else {
-              // Update existing task
-              updateTask(task.id, task);
-              if (task.sessionInfo) {
-                updateTaskSessionInfo(task.id, task.sessionInfo);
+          if (!projRow) {
+            createProject({
+              id: project.id,
+              board_id: board.id,
+              name: project.name,
+              path: project.path,
+              createdAt: project.createdAt
+            });
+          }
+
+          // Save tasks
+          if (project.tasks) {
+            for (const task of project.tasks) {
+              // Check if task exists
+              const taskStmt = db.prepare('SELECT id FROM tasks WHERE id = ?');
+              const taskRow = taskStmt.get(task.id);
+
+              if (!taskRow) {
+                createTask({
+                  ...task,
+                  boardId: board.id,
+                  projectId: project.id
+                });
+              } else {
+                // Update existing task
+                updateTask(task.id, task);
+                if (task.sessionInfo) {
+                  updateTaskSessionInfo(task.id, task.sessionInfo);
+                }
               }
             }
           }
         }
       }
     }
-  }
+  });
+
+  saveAll(boards);
 }
 
 // ============================================
@@ -1182,12 +998,14 @@ async function migrateFromJSON() {
 
   // Ensure database is initialized first
   if (!dbInitialized) {
-    await initDatabase();
+    initDatabase();
   }
 
   // Check if migration already done - check if database has any boards
-  const existingBoards = runQuery('SELECT COUNT(*) as count FROM boards');
-  if (existingBoards.length > 0 && existingBoards[0].count > 0) {
+  const countStmt = db.prepare('SELECT COUNT(*) as count FROM boards');
+  const result = countStmt.get();
+
+  if (result.count > 0) {
     console.log('[MIGRATION] Database already has data, skipping migration');
     return false;
   }
@@ -1230,13 +1048,22 @@ async function migrateFromJSON() {
 }
 
 // ============================================
+// Session Status Operations
+// ============================================
+
+// Update session_running status based on actual tmux state
+// This keeps the database in sync with reality
+function syncSessionStatus(taskId, isRunning) {
+  const stmt = db.prepare('UPDATE tasks SET session_running = ? WHERE id = ?');
+  stmt.run(isRunning ? 1 : 0, taskId);
+}
+
+// ============================================
 // Module Exports
 // ============================================
 
 module.exports = {
   initDatabase,
-  saveDatabase,
-  flushSaveQueue,
   getAllBoards,
   getBoardById,
   createBoard,
@@ -1258,11 +1085,22 @@ module.exports = {
   updateTasksOrder,
   getTaskById,
   updateTaskSessionInfo,
+  syncSessionStatus,
   loadBoards,
   saveBoardsFromJSON,
   migrateFromJSON,
   createBackup,
   restoreFromBackup,
-  listBackups,
-  isValidDatabase
+  listBackups
 };
+
+// Debug logging
+function debugLog(...args) {
+  if (process.env.DEBUG) {
+    console.log('[DATABASE]', ...args);
+  }
+}
+
+function debugError(...args) {
+  console.error('[DATABASE]', ...args);
+}
