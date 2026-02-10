@@ -52,6 +52,14 @@ function createRateLimiter(windowMs = 60000, max = 100, message = 'Too many requ
     message: { error: message },
     standardHeaders: true,
     legacyHeaders: false,
+    // Skip rate limiting for localhost (development)
+    skip: (req) => {
+      return req.ip === '127.0.0.1' ||
+             req.ip === '::1' ||
+             req.ip === '::ffff:127.0.0.1' ||
+             req.hostname === 'localhost' ||
+             req.hostname === '127.0.0.1';
+    },
     // Use a more sophisticated key generator that includes IP and user agent
     keyGenerator: (req) => {
       return req.ip + ':' + (req.headers['user-agent'] || 'unknown');
