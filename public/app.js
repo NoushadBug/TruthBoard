@@ -3215,6 +3215,27 @@ async function loadMonaco() {
     debugLog('[MONACO] Already loaded, skipping');
     return Promise.resolve();
   }
+
+  // Check if loader script already exists in DOM (prevents duplicate loading)
+  const existingLoader = document.querySelector('script[src*="monaco-editor"][src*="loader.js"]');
+  if (existingLoader) {
+    debugLog('[MONACO] Loader script already exists, waiting for load...');
+    // Wait a bit for Monaco to initialize if it's already loading
+    return new Promise((resolve) => {
+      const checkMonaco = () => {
+        if (window.monaco && window.monaco.editor) {
+          debugLog('[MONACO] Monaco available from existing loader');
+          state.monaco.loaded = true;
+          state.monaco.loading = false;
+          resolve();
+        } else {
+          setTimeout(checkMonaco, 50);
+        }
+      };
+      checkMonaco();
+    });
+  }
+
   // If currently loading, wait for it to complete
   if (state.monaco.loading) {
     debugLog('[MONACO] Already loading, waiting...');
@@ -3258,6 +3279,7 @@ async function loadMonaco() {
 
   return new Promise((resolve, reject) => {
     const loader = document.createElement('script');
+    loader.id = 'monaco-loader-script'; // Add ID for easy detection
     loader.src = 'https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs/loader.js';
     loader.onload = () => {
       debugLog('[MONACO] Loader script loaded, configuring...');
