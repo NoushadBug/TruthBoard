@@ -230,13 +230,13 @@
         <div class="field">
           <label class="label">PROJECT NAME</label>
           <div class="control">
-            <input id="projectName" class="input" type="text" placeholder="my-project">
+            <input id="projectName" class="input" type="text" placeholder="my-project" autocomplete="off">
           </div>
         </div>
         <div class="field">
           <label class="label">PROJECT PATH</label>
           <div class="control has-icons-right">
-            <input id="projectPath" class="input" type="text" placeholder="/path/to/project">
+            <input id="projectPath" class="input" type="text" placeholder="/path/to/project" autocomplete="off" oninput="autoFillProjectName()" onchange="autoFillProjectName()">
             <span class="icon is-small is-right" style="cursor: pointer; pointer-events: auto;"
               onclick="browseProjectPath()">
               <i class="bx bx-folder-open"></i>

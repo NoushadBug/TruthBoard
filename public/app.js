@@ -1713,6 +1713,19 @@ async function saveColumns() {
   }
 }
 
+// Auto-fill project name from path
+window.autoFillProjectName = function () {
+  const pathInput = document.getElementById('projectPath');
+  const nameInput = document.getElementById('projectName');
+  if (pathInput && nameInput && pathInput.value) {
+    // Split by / and filter out empty parts (handles trailing slashes)
+    const pathParts = pathInput.value.trim().split('/').filter(p => p.length > 0);
+    if (pathParts.length > 0) {
+      nameInput.value = pathParts[pathParts.length - 1];
+    }
+  }
+};
+
 // Browse project path - opens a native folder picker dialog
 window.browseProjectPath = async function () {
   try {
@@ -1721,7 +1734,9 @@ window.browseProjectPath = async function () {
 
     if (result.success && result.path) {
       document.getElementById('projectPath').value = result.path;
-      // Validate and auto-fill project name
+      // Auto-fill project name immediately
+      autoFillProjectName();
+      // Validate path
       await validateProjectPath();
     } else {
       showToast(result.error || 'Failed to select folder', 'danger');
@@ -1732,6 +1747,9 @@ window.browseProjectPath = async function () {
     const path = prompt('Enter the full path to your project directory:', '/mnt/projects/');
     if (path) {
       document.getElementById('projectPath').value = path;
+      // Auto-fill project name immediately
+      autoFillProjectName();
+      // Validate path
       await validateProjectPath();
     }
   }
@@ -1763,9 +1781,9 @@ async function validateProjectPath() {
           // Path exists and is a directory - update to absolute path
           pathInput.value = result.absolutePath;
           helpText.innerHTML = `<span style="color: var(--neo-green);"><i class="bx bx-check"></i> Valid directory: ${result.absolutePath}</span>`;
-          // Auto-fill project name if empty
+          // Always auto-fill project name from path
           const nameInput = document.getElementById('projectName');
-          if (nameInput && !nameInput.value) {
+          if (nameInput) {
             const pathParts = result.absolutePath.split('/');
             nameInput.value = pathParts[pathParts.length - 1] || pathParts[pathParts.length - 2] || '';
           }
