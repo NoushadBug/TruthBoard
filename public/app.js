@@ -750,6 +750,14 @@ async function selectBoard(boardId) {
     domCache.prune();
     state.currentBoard = all.find(b => b.id === boardId);
 
+    // Track board history for Win+Alt+B shortcut (keep only last 2 unique boards)
+    if (boardHistory.length === 0 || boardHistory[boardHistory.length - 1] !== boardId) {
+      boardHistory.push(boardId);
+      if (boardHistory.length > 2) {
+        boardHistory.shift(); // Keep only last 2
+      }
+    }
+
     // Clear notified waiting tasks when switching boards to ensure fresh notifications
     notifiedWaitingTasks.clear();
     waitingTaskJitterState.clear();
@@ -6336,7 +6344,34 @@ window.bulkDelete = async function () {
 // Track current task index for Ctrl+Enter cycling
 let currentTaskIndex = 0;
 
+// Track board history for Win+Alt+B (last two boards)
+const boardHistory = [];
+
 document.addEventListener('keydown', async (e) => {
+  // Win+Alt+B: Switch between last two boards
+  if (e.metaKey && e.altKey && e.key === 'b') {
+    e.preventDefault();
+    if (boardHistory.length < 2) {
+      showToast('Need at least 2 boards to switch', 'warning');
+      return;
+    }
+    const lastBoardId = boardHistory[boardHistory.length - 2];
+    const board = state.boards.find(b => b.id === lastBoardId);
+    if (board) {
+      await selectBoard(lastBoardId);
+      showToast(`Switched to: ${board.name}`, 'info');
+    }
+    return;
+  }
+
+  // Win+Alt+V: Toggle between card and terminal view
+  if (e.metaKey && e.altKey && e.key === 'v') {
+    e.preventDefault();
+    toggleViewMode();
+    showToast(`Switched to ${state.viewMode === 'card' ? 'Card' : 'Terminal'} View`, 'info');
+    return;
+  }
+
   // Only handle Ctrl+Enter shortcut
   if (e.ctrlKey && e.key === 'Enter') {
     // Don't trigger when typing in Quill editor or inputs
