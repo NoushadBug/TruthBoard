@@ -258,6 +258,37 @@ const domBuilder = {
   }
 };
 
+// Image optimization utilities
+const imageOptimizer = {
+  // Add lazy loading to all images in a container
+  makeImagesLazy(container = document) {
+    const images = container.querySelectorAll('img:not([loading])');
+    images.forEach(img => {
+      img.setAttribute('loading', 'lazy');
+    });
+  },
+
+  // Add decoding="async" to images for non-blocking rendering
+  asyncImages(container = document) {
+    const images = container.querySelectorAll('img:not([decoding])');
+    images.forEach(img => {
+      img.setAttribute('decoding', 'async');
+    });
+  },
+
+  // Process HTML to add lazy loading to all img tags
+  processHtmlImages(html) {
+    if (!html || !html.includes('<img')) return html;
+    // Add loading="lazy" and decoding="async" to all img tags
+    return html.replace(/<img([^>]*)>/gi, (match, attrs) => {
+      // Skip if already has loading attribute
+      if (attrs.includes('loading=')) return match;
+      // Add loading and decoding attributes
+      return `<img${attrs} loading="lazy" decoding="async">`;
+    });
+  }
+};
+
 // Debounce utility for performance optimization
 function debounce(func, wait, immediate = false) {
   let timeout;
@@ -1790,7 +1821,7 @@ function editTask(taskId) {
     // If description contains HTML, use it directly; otherwise treat as plain text
     const desc = task.description || '';
     if (desc.includes('<')) {
-      state.quill.editor.root.innerHTML = desc;
+      state.quill.editor.root.innerHTML = imageOptimizer.processHtmlImages(desc);
     } else {
       state.quill.editor.setText(desc);
     }
@@ -2601,8 +2632,9 @@ async function processBase64Images(html, taskId) {
 
       if (data.success) {
         const serverUrl = window.location.origin + data.relativePath;
-        // Replace the base64 src with server URL
-        processedHtml = processedHtml.replace(img.fullMatch, `<img src="${serverUrl}">`);
+        // Replace the base64 src with server URL, add lazy loading and async decoding
+        processedHtml = processedHtml.replace(img.fullMatch,
+          `<img src="${serverUrl}" loading="lazy" decoding="async">`);
       }
     } catch (err) {
       debugError('Failed to upload base64 image:', err);
