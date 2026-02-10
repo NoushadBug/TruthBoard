@@ -1709,9 +1709,9 @@ const consecutiveWaitingCount = new Map();
 const consecutiveNotWaitingCount = new Map();
 
 // Configuration for waiting detection
-const WAITING_THRESHOLD_MS = 3000; // Time without output before considering "waiting"
-const GRACE_PERIOD_MS = 10000; // Grace period after session starts before monitoring
-const HYSTERESIS_COUNT = 3; // Consecutive polls before changing state
+const WAITING_THRESHOLD_MS = 2000; // Time without output before considering "waiting" (reduced from 3000)
+const GRACE_PERIOD_MS = 3000; // Grace period after session starts before monitoring (reduced from 10000)
+const HYSTERESIS_COUNT = 1; // Consecutive polls before changing state (reduced from 3)
 
 function monitorSessions() {
   try {
@@ -1791,7 +1791,12 @@ function monitorSessions() {
 
           // Debug logging for state changes
           if (wasWaiting !== finalWaitingState) {
-            console.log(`[MONITOR] Task ${taskId}: waiting state ${wasWaiting} -> ${finalWaitingState} (inGracePeriod: ${inGracePeriod}, timeSinceActivity: ${timeSinceActivity}ms)`);
+            console.log(`[MONITOR] Task ${taskId}: waiting state ${wasWaiting} -> ${finalWaitingState} (inGracePeriod: ${inGracePeriod}, timeSinceActivity: ${timeSinceActivity}ms, consecutiveWaiting: ${consecutiveWaitingCount.get(taskId) || 0})`);
+          }
+
+          // Periodic debug logging for waiting sessions (every 10 seconds)
+          if (finalWaitingState && consecutiveWaitingCount.get(taskId) === 1) {
+            console.log(`[MONITOR] Task ${taskId} is now waiting for input (session age: ${sessionAge}ms, last activity: ${timeSinceActivity}ms ago)`);
           }
 
           // Update runtime state
@@ -1829,9 +1834,24 @@ const MONITOR_INTERVAL = setInterval(monitorSessions, 1000);
 
 app.get('/api/sessions/status-all', (req, res) => {
   const result = {};
-  for (const [taskId, state] of runtimeSessionStates) {
-    result[taskId] = state;
-  }
+
+  // Include all running sessions, even those not yet in runtimeSessionStates
+  const boards = loadBoards();
+  boards.forEach(board => {
+    board.projects.forEach(project => {
+      project.tasks.forEach(task => {
+        if (task.sessionRunning) {
+          const existingState = runtimeSessionStates.get(task.id);
+          result[task.id] = existingState || {
+            taskId: task.id,
+            lastActivity: Date.now(),
+            isWaiting: false
+          };
+        }
+      });
+    });
+  });
+
   res.json(result);
 });
 
@@ -1921,6 +1941,56 @@ app.post('/api/terminal/attach', (req, res) => {
       command: attachCommand,
       error: e.message
     });
+  }
+});
+
+// Start a new tmux session for a project (for terminal view mode)
+app.post('/api/terminal/start-session', async (req, res) => {
+  const { sessionId, projectPath } = req.body;
+
+  if (!sessionId) {
+    return res.status(400).json({ error: 'sessionId is required' });
+  }
+
+  if (!projectPath) {
+    return res.status(400).json({ error: 'projectPath is required' });
+  }
+
+  // Validate path exists
+  if (!fsSync.existsSync(projectPath)) {
+    return res.status(400).json({ error: 'Path does not exist' });
+  }
+
+  const sessionName = `truthB-${sessionId}`;
+
+  try {
+    // Check if session already exists
+    try {
+      execSync(`tmux has-session -t "${sessionName}" 2>/dev/null`, { stdio: 'ignore' });
+      // Session exists, just return success
+      return res.json({ sessionId, sessionName, alreadyRunning: true });
+    } catch (e) {
+      // Session doesn't exist, create it
+    }
+
+    // Start tmux session with specified path
+    await new Promise((resolve, reject) => {
+      exec(`tmux new-session -d -s "${sessionName}" -c "${projectPath}"`, (error) => {
+        if (error) {
+          reject(error);
+        } else {
+          resolve();
+        }
+      });
+    });
+
+    // Invalidate session status cache
+    invalidateSessionCache();
+
+    res.json({ sessionId, sessionName, alreadyRunning: false });
+  } catch (error) {
+    console.error('Failed to start tmux session:', error);
+    res.status(500).json({ error: 'Failed to start session' });
   }
 });
 

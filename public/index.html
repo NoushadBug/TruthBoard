@@ -120,22 +120,35 @@
                 <span>PROJECTS</span>
               </span>
             </button>
-            <button class="button is-small" onclick="openColumnsModal()">
-              <span class="icon"><i class="bx bx-columns"></i></span>
-              <span>Edit Columns</span>
+            <!-- View Toggle Button -->
+            <button id="viewToggle" class="button is-small is-neobrutalism" title="Switch to Terminal View">
+              <span class="icon"><i class="bx bx-grid-alt"></i></span>
+              <span>Card View</span>
             </button>
-            <button id="openBoardModal" class="button is-small">
-              <span class="button-icon-text">
-                <i class="bx bx-plus"></i>
-                <span>NEW BOARD</span>
-              </span>
-            </button>
-            <button class="button is-small" onclick="exportBoardToCSV()">
-              <span class="button-icon-text">
-                <i class="bx bx-download"></i>
-                <span>EXPORT CSV</span>
-              </span>
-            </button>
+            <!-- Board Options Menu -->
+            <div class="board-menu-dropdown">
+              <button class="button is-small board-menu-trigger">
+                <span class="icon"><i class="bx bx-menu"></i></span>
+              </button>
+              <div class="board-menu-content">
+                <button class="button is-small is-fullwidth" onclick="openColumnsModal()">
+                  <span class="icon"><i class="bx bx-columns"></i></span>
+                  <span>Edit Columns</span>
+                </button>
+                <button id="openBoardModal" class="button is-small is-fullwidth">
+                  <span class="button-icon-text">
+                    <i class="bx bx-plus"></i>
+                    <span>NEW BOARD</span>
+                  </span>
+                </button>
+                <button class="button is-small is-fullwidth" onclick="exportBoardToCSV()">
+                  <span class="button-icon-text">
+                    <i class="bx bx-download"></i>
+                    <span>EXPORT CSV</span>
+                  </span>
+                </button>
+              </div>
+            </div>
           </div>
           <!-- Theme Toggle Button -->
           <button id="themeToggle" class="theme-toggle" title="Toggle Theme">
@@ -294,9 +307,15 @@
         </div>
       </section>
       <footer class="modal-card-foot">
-        <div class="button-group-right" style="margin-left: 0;">
-          <button id="btnSaveBoardEdit" class="button is-accent">SAVE CHANGES</button>
-          <button class="button" data-close="modal-edit-board">CANCEL</button>
+        <div style="display: flex; justify-content: space-between; width: 100%; align-items: center;">
+          <button id="btnDeleteBoard" class="button is-danger" onclick="deleteCurrentBoard()">
+            <span class="icon"><i class="bx bx-trash"></i></span>
+            <span>DELETE BOARD</span>
+          </button>
+          <div class="button-group-right" style="margin-left: 0;">
+            <button id="btnSaveBoardEdit" class="button is-accent">SAVE CHANGES</button>
+            <button class="button" data-close="modal-edit-board">CANCEL</button>
+          </div>
         </div>
       </footer>
     </div>
@@ -826,9 +845,9 @@
 
   <!-- Scripts -->
   <script src="https://cdn.quilljs.com/1.3.7/quill.js"></script>
-  <script src="api.js?v=2.24" defer></script>
-  <script src="app.js?v=2.24" defer></script>
-  <link rel="stylesheet" href="styles.css?v=2.24">
+  <script src="api.js?v=2.25" defer></script>
+  <script src="app.js?v=2.25" defer></script>
+  <link rel="stylesheet" href="styles.css?v=2.25">
 </body>
 
 </html>

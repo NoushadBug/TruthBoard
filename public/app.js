@@ -401,6 +401,27 @@ const state = {
     enabled: false,
     selectedTaskIds: new Set()
   },
+  viewMode: 'card', // 'card' or 'terminal'
+  terminalView: {
+    terminals: new Map(), // Map<sessionId, { terminal, ws, containerId }>
+    projectSessions: new Map(), // Map<projectId, Set<sessionId>>
+    metrics: {
+      totalCreated: 0,
+      totalDisposed: 0,
+      currentRamUsage: 0,
+      peakRamUsage: 0,
+      wsConnections: 0,
+      lastUpdate: Date.now()
+    }
+  },
+  performance: {
+    terminalMetrics: new Map(), // Per-terminal metrics
+    globalMetrics: {
+      fps: 0,
+      renderTime: 0,
+      networkLatency: 0
+    }
+  },
   taskAttachments: [], // Temporary storage for attachments when editing task
   taskTestCases: [], // Temporary storage for test cases when editing task
   taskSubtasks: [] // Temporary storage for subtasks when editing task
@@ -728,10 +749,17 @@ async function selectBoard(boardId) {
     // Clean up stale DOM cache entries
     domCache.prune();
     state.currentBoard = all.find(b => b.id === boardId);
+
+    // Clear notified waiting tasks when switching boards to ensure fresh notifications
+    notifiedWaitingTasks.clear();
+    waitingTaskJitterState.clear();
+
     renderBoardSelector();
     renderBoardView();
     // Save active board to storage
     API.setActiveBoard(boardId).catch(err => debugError('Failed to save active board:', err));
+    // Poll immediately to check for waiting sessions on the new board
+    setTimeout(() => pollSessionStatuses(), 100);
     // Wait for DOM to update before initializing drag drop
     requestAnimationFrame(() => initDragDrop());
   } catch (err) {
@@ -886,6 +914,53 @@ window.saveBoardEdit = async function () {
   }
 };
 
+// Delete current board
+window.deleteCurrentBoard = async function () {
+  const boardId = document.getElementById('editBoardId').value;
+  const boardName = document.getElementById('editBoardName').value.trim();
+
+  if (!boardId) {
+    showToast('No board selected', 'warning');
+    return;
+  }
+
+  // Confirm deletion with warning
+  const confirmed = confirm(
+    `⚠️ WARNING: This will PERMANENTLY DELETE "${boardName}" and ALL its tasks!\n\n` +
+    `This action CANNOT be undone.\n\n` +
+    `Are you absolutely sure you want to delete this board?`
+  );
+
+  if (!confirmed) return;
+
+  // Second confirmation for safety
+  const doubleConfirmed = confirm(
+    `This is your last chance to cancel.\n\n` +
+    `Type "OK" to confirm deletion of "${boardName}"`
+  );
+
+  if (!doubleConfirmed) return;
+
+  try {
+    await API.deleteBoard(boardId);
+    showToast('Board deleted successfully!', 'success');
+
+    // Close modal and reload boards
+    closeModal('modal-edit-board');
+    await loadBoards();
+
+    // Select first available board if any exist
+    if (state.boards.length > 0) {
+      await selectBoard(state.boards[0].id);
+    } else {
+      state.currentBoard = null;
+      renderBoardView();
+    }
+  } catch (err) {
+    showToast('Failed to delete board: ' + err.toString(), 'danger');
+  }
+};
+
 // Render the board view
 function renderBoardView() {
   const container = document.getElementById('boardView');
@@ -898,6 +973,22 @@ function renderBoardView() {
     container.innerHTML = '<div class="section"><div class="content has-text-centered"><p class="text-muted">Select or create a board to get started</p></div></div>';
     return;
   }
+
+  // Handle Terminal View mode
+  if (state.viewMode === 'terminal') {
+    container.innerHTML = renderTerminalView();
+    // Clean up any existing terminal resources first
+    cleanupTerminalView();
+    // Initialize all terminals after DOM is ready
+    requestAnimationFrame(async () => {
+      await initializeTerminalView();
+      // Update performance display after initialization
+      updatePerformanceDisplay();
+    });
+    return;
+  }
+
+  // Existing Card View mode logic continues below...
 
   // Calculate stats for each column
   const columnStats = {};
@@ -1108,6 +1199,116 @@ function stripHtmlAndTruncate(html, maxLength) {
   // Truncate if needed
   if (text.length <= maxLength) return text;
   return text.substring(0, maxLength) + '...';
+}
+
+// ============================================
+// TERMINAL VIEW MODE
+// ============================================
+
+// Toggle between Card View and Terminal View
+window.toggleViewMode = function() {
+  state.viewMode = state.viewMode === 'card' ? 'terminal' : 'card';
+  const btn = document.getElementById('viewToggle');
+  if (state.viewMode === 'card') {
+    btn.innerHTML = '<span class="icon"><i class="bx bx-terminal"></i></span><span>Terminal View</span>';
+    btn.title = 'Switch to Terminal View';
+  } else {
+    btn.innerHTML = '<span class="icon"><i class="bx bx-grid-alt"></i></span><span>Card View</span>';
+    btn.title = 'Switch to Card View';
+  }
+
+  // Save view mode preference to localStorage
+  try {
+    localStorage.setItem('truthboard-viewmode', state.viewMode);
+    debugLog(`Saved view mode: ${state.viewMode}`);
+  } catch (err) {
+    debugError('Failed to save view mode preference:', err);
+  }
+
+  renderBoardView();
+};
+
+// Render Terminal View - displays terminal panels for each project
+function renderTerminalView() {
+  const board = state.currentBoard;
+  if (!board) return '<p>No board selected</p>';
+
+  // Get unique projects from all tasks
+  const projectMap = new Map();
+  board.projects?.forEach(project => {
+    if (project.tasks && project.tasks.length > 0 && !projectMap.has(project.id)) {
+      projectMap.set(project.id, {
+        id: project.id,
+        name: project.name,
+        path: project.path,
+        tasks: project.tasks
+      });
+    }
+  });
+
+  const projects = Array.from(projectMap.values());
+
+  if (projects.length === 0) {
+    return `
+      <div class="terminal-view">
+        <div class="content has-text-centered" style="padding: 4rem 0;">
+          <span class="icon" style="font-size: 3rem;">
+            <i class="bx bx-terminal"></i>
+          </span>
+          <p class="text-muted mt-4">NO PROJECTS WITH TASKS YET.</p>
+        </div>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="terminal-view">
+      <div class="terminal-grid">
+        ${projects.map(project => renderTerminalPanel(project)).join('')}
+      </div>
+    </div>
+  `;
+}
+
+// Render a single terminal panel for a project
+function renderTerminalPanel(project) {
+  // Find first task with running session for this project
+  const runningTask = project.tasks.find(t => t.sessionRunning);
+  const sessionId = runningTask?.id || `proj-${project.id}`;
+
+  return `
+    <div class="terminal-panel" data-project-id="${project.id}" data-project-path="${project.path}">
+      <div class="terminal-header">
+        <span class="project-name" style="background: var(--neo-blue); color: white;">${escapeHtml(project.name)}</span>
+        <div class="terminal-actions">
+          <button class="button is-small is-neobrutalism" onclick="addNewTerminalSession('${project.id}', '${escapeHtml(project.path)}')">
+            <span class="icon"><i class="bx bx-plus"></i></span>
+            <span>New Session</span>
+          </button>
+          <button class="button is-small is-success is-neobrutalism" onclick="startPrimaryTerminalSession('${project.id}', '${escapeHtml(project.path)}', '${sessionId}')">
+            <span class="icon"><i class="bx bx-play"></i></span>
+            <span>Start</span>
+          </button>
+          <button class="button is-small is-neobrutalism" onclick="openProjectMonaco('${project.id}', '${escapeHtml(project.path)}')">
+            <span class="icon"><i class="bx bx-code"></i></span>
+            <span>Monaco</span>
+          </button>
+        </div>
+      </div>
+      <div class="terminal-body" id="terminal-body-${project.id}">
+        <!-- Primary terminal (task session) -->
+        <div class="terminal-instance" data-session-id="${sessionId}">
+          <div class="terminal-container-placeholder" id="terminal-${sessionId}" data-session-id="${sessionId}" data-project-id="${project.id}">
+            <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: #888; padding: 2rem;">
+              <i class="bx bx-terminal" style="font-size: 3rem; margin-bottom: 1rem; opacity: 0.5;"></i>
+              <p>Click "Start" to activate terminal</p>
+              <p style="font-size: 0.8rem; margin-top: 0.5rem;">Or switch to this view to auto-activate</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 function renderTaskCard(task) {
@@ -2642,6 +2843,910 @@ async function pasteImageToTerminal() {
     showToast('Failed to send paste command', 'danger');
   }
 }
+
+// ============================================
+// TERMINAL VIEW MODE - MULTI-TERMINAL FUNCTIONS
+// ============================================
+
+// IndexedDB for terminal state persistence
+const TerminalDB = {
+  dbName: 'TruthBoardTerminals',
+  version: 1,
+  db: null,
+
+  async init() {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open(this.dbName, this.version);
+
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        this.db = request.result;
+        resolve(this.db);
+      };
+
+      request.onupgradeneeded = (event) => {
+        const db = event.target.result;
+        if (!db.objectStoreNames.contains('terminals')) {
+          const store = db.createObjectStore('terminals', { keyPath: 'sessionId' });
+          store.createIndex('projectId', 'projectId', { unique: false });
+          store.createIndex('lastModified', 'lastModified', { unique: false });
+        }
+      };
+    });
+  },
+
+  async save(sessionId, data) {
+    if (!this.db) await this.init();
+    return new Promise((resolve, reject) => {
+      const transaction = this.db.transaction(['terminals'], 'readwrite');
+      const store = transaction.objectStore('termals');
+      const record = {
+        sessionId,
+        ...data,
+        lastModified: Date.now()
+      };
+      const request = store.put(record);
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error);
+    });
+  },
+
+  async load(sessionId) {
+    if (!this.db) await this.init();
+    return new Promise((resolve, reject) => {
+      const transaction = this.db.transaction(['terminals'], 'readonly');
+      const store = transaction.objectStore('terminals');
+      const request = store.get(sessionId);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  },
+
+  async delete(sessionId) {
+    if (!this.db) await this.init();
+    return new Promise((resolve, reject) => {
+      const transaction = this.db.transaction(['terminals'], 'readwrite');
+      const store = transaction.objectStore('terminals');
+      const request = store.delete(sessionId);
+      request.onsuccess = () => resolve();
+      request.onerror = () => reject(request.error);
+    });
+  },
+
+  async clearOld(maxAge = 7 * 24 * 60 * 60 * 1000) { // 7 days default
+    if (!this.db) await this.init();
+    return new Promise((resolve, reject) => {
+      const transaction = this.db.transaction(['terminals'], 'readwrite');
+      const store = transaction.objectStore('terminals');
+      const index = store.index('lastModified');
+      const cutoff = Date.now() - maxAge;
+
+      const request = index.openCursor(IDBKeyRange.upperBound(cutoff));
+      request.onsuccess = (event) => {
+        const cursor = event.target.result;
+        if (cursor) {
+          cursor.delete();
+          cursor.continue();
+        } else {
+          resolve();
+        }
+      };
+      request.onerror = () => reject(request.error);
+    });
+  }
+};
+
+// IntersectionObserver for viewport virtualization - only active visible terminals
+let terminalObserver = null;
+
+// Maximum concurrent active terminals (for connection pooling)
+const MAX_ACTIVE_TERMINALS = 6;
+
+// Terminal state - tracks which terminals are currently active
+const terminalActiveState = {
+  active: new Set(), // Currently active (visible and connected)
+  queued: new Set(), // Waiting to be activated
+  inactive: new Set() // Disconnected to save resources
+};
+
+// Cleanup all terminal view resources
+async function cleanupTerminalView() {
+  // Disconnect IntersectionObserver
+  if (terminalObserver) {
+    terminalObserver.disconnect();
+    terminalObserver = null;
+  }
+
+  // Close all WebSocket connections and save state
+  for (const [sessionId, termData] of state.terminalView.terminals) {
+    try {
+      // Save state before cleanup
+      if (termData.isActive) {
+        await deactivateTerminal(sessionId);
+      }
+      if (termData.ws) {
+        termData.ws.close();
+      }
+      if (termData.terminal) {
+        termData.terminal.dispose();
+      }
+    } catch (e) {
+      debugError('Error cleaning up terminal:', e);
+    }
+  }
+  state.terminalView.terminals.clear();
+  state.terminalView.projectSessions.clear();
+
+  // Clear state tracking
+  terminalActiveState.active.clear();
+  terminalActiveState.queued.clear();
+  terminalActiveState.inactive.clear();
+
+  // Clean up old IndexedDB entries (older than 7 days)
+  try {
+    await TerminalDB.clearOld(7 * 24 * 60 * 60 * 1000);
+  } catch (err) {
+    debugError('Failed to clean up old terminal state:', err);
+  }
+}
+
+// Initialize all project terminals when entering terminal view
+async function initializeTerminalView() {
+  await loadXTerm();
+
+  const board = state.currentBoard;
+  const projectMap = new Map();
+
+  // Get unique projects
+  board.projects?.forEach(project => {
+    if (project.tasks && project.tasks.length > 0 && !projectMap.has(project.id)) {
+      projectMap.set(project.id, {
+        id: project.id,
+        name: project.name,
+        path: project.path,
+        tasks: project.tasks
+      });
+    }
+  });
+
+  // Setup viewport virtualization with IntersectionObserver
+  setupTerminalViewportObserver();
+
+  // Create placeholders for all terminals (don't activate yet)
+  for (const [projectId, project] of projectMap) {
+    createTerminalPlaceholder(project);
+  }
+
+  // Activate only visible terminals (will be triggered by observer)
+  // Small delay to ensure DOM is ready
+  await new Promise(resolve => setTimeout(resolve, 100));
+}
+
+// Setup IntersectionObserver for viewport virtualization
+function setupTerminalViewportObserver() {
+  // Disconnect existing observer if any
+  if (terminalObserver) {
+    terminalObserver.disconnect();
+  }
+
+  // Create observer with 100px margin for preload
+  terminalObserver = new IntersectionObserver(
+    (entries) => {
+      entries.forEach(entry => {
+        const container = entry.target;
+        const sessionId = container.dataset.sessionId;
+        const projectId = container.dataset.projectId;
+
+        if (entry.isIntersecting) {
+          // Terminal is visible - activate it if we have capacity
+          activateTerminal(sessionId, projectId);
+        } else {
+          // Terminal is not visible - deactivate to save resources
+          deactivateTerminal(sessionId);
+        }
+      });
+    },
+    {
+      // Trigger when element is 100px from viewport (preload)
+      rootMargin: '100px',
+      // Trigger when at least 10% visible
+      threshold: 0.1
+    }
+  );
+
+  // Observe all terminal containers (including placeholders)
+  document.querySelectorAll('.terminal-container-placeholder, .terminal-container').forEach(container => {
+    terminalObserver.observe(container);
+  });
+}
+
+// Activate a terminal (connect WebSocket, start receiving data)
+async function activateTerminal(sessionId, projectId) {
+  // Already active
+  if (terminalActiveState.active.has(sessionId)) return;
+
+  // Check capacity - if at max, deactivate least recently used
+  if (terminalActiveState.active.size >= MAX_ACTIVE_TERMINALS) {
+    const lruSessionId = [...terminalActiveState.active][0];
+    await deactivateTerminal(lruSessionId);
+  }
+
+  const termData = state.terminalView.terminals.get(sessionId);
+  if (!termData || termData.isActive) return;
+
+  // Get container and project info
+  const container = document.getElementById(`terminal-${sessionId}`);
+  if (!container) return;
+
+  const projectPath = termData.projectPath;
+
+  try {
+    // Show loading state
+    if (!termData.terminal) {
+      container.innerHTML = `
+        <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: #888; padding: 2rem;">
+          <i class="bx bx-loader-alt bx-spin" style="font-size: 2rem; margin-bottom: 1rem;"></i>
+          <p>Connecting...</p>
+        </div>
+      `;
+    }
+
+    // Check if session is already running (for task sessions)
+    // Task IDs are UUIDs, project sessions use proj-${projectId} format
+    const isTaskSession = /^[a-f0-9-]{36}$/.test(sessionId);
+    let sessionAlreadyRunning = false;
+
+    if (isTaskSession) {
+      // For task sessions, check if the task has a running session
+      const task = findTask(sessionId);
+      sessionAlreadyRunning = task?.sessionRunning || false;
+    }
+
+    // Only start session if not already running (for task sessions)
+    // For project sessions (proj-${id}), we always try to start
+    if (!sessionAlreadyRunning) {
+      await startProjectSession(sessionId, projectPath);
+    }
+
+    // Create xterm.js instance (this will replace the loading content)
+    await createTerminalInstance(`terminal-${sessionId}`, sessionId, projectPath);
+
+    // Restore saved terminal state from IndexedDB if available
+    try {
+      const savedState = await TerminalDB.load(sessionId);
+      if (savedState && savedState.buffer && savedState.buffer.length > 0) {
+        const updatedTermData = state.terminalView.terminals.get(sessionId);
+        if (updatedTermData && updatedTermData.terminal) {
+          // Write saved buffer to terminal
+          for (const line of savedState.buffer) {
+            updatedTermData.terminal.writeln(line);
+          }
+          debugLog(`Restored ${savedState.buffer.length} lines for: ${sessionId}`);
+        }
+      }
+    } catch (err) {
+      debugError('Failed to restore terminal state:', err);
+    }
+
+    // Update session title to show active state
+    const sessionTitle = container.closest('.terminal-instance')?.querySelector('.session-title');
+    if (sessionTitle) {
+      sessionTitle.innerHTML = sessionTitle.textContent.replace('Session', '● Running');
+    }
+
+    // Mark as active
+    if (termData) {
+      termData.isActive = true;
+      termData.lastActivity = Date.now();
+    }
+    terminalActiveState.active.add(sessionId);
+    terminalActiveState.inactive.delete(sessionId);
+
+    debugLog(`Activated terminal: ${sessionId} (${terminalActiveState.active.size}/${MAX_ACTIVE_TERMINALS} active)`);
+  } catch (err) {
+    debugError('Failed to activate terminal:', err);
+
+    // Show error in container
+    if (!termData.terminal) {
+      container.innerHTML = `
+        <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: #f14668; padding: 2rem;">
+          <i class="bx bx-x-circle" style="font-size: 2rem; margin-bottom: 1rem;"></i>
+          <p>Failed to connect</p>
+        </div>
+      `;
+    }
+  }
+}
+
+// Deactivate a terminal (disconnect WebSocket to save resources)
+async function deactivateTerminal(sessionId) {
+  if (!terminalActiveState.active.has(sessionId)) return;
+
+  const termData = state.terminalView.terminals.get(sessionId);
+  if (!termData) return;
+
+  try {
+    // Save terminal state to IndexedDB before disconnecting
+    if (termData.terminal && termData.ws) {
+      try {
+        // Get terminal buffer (last 1000 lines)
+        const buffer = termData.terminal.buffer.active.buffer;
+        const rows = [];
+        for (let i = 0; i < Math.min(buffer.length, 1000); i++) {
+          rows.push(buffer.getLine(i).translateToString(true));
+        }
+
+        // Save to IndexedDB
+        await TerminalDB.save(sessionId, {
+          buffer: rows,
+          projectId: termData.projectPath,
+          cursorState: termData.terminal.buffer.active.cursorY,
+          scrollback: 1000
+        });
+
+        debugLog(`Saved terminal state for: ${sessionId}`);
+      } catch (err) {
+        debugError('Failed to save terminal state:', err);
+      }
+    }
+
+    // Close WebSocket but keep terminal instance
+    if (termData.ws) {
+      termData.ws.close();
+      termData.ws = null;
+    }
+
+    // Disconnect ResizeObserver
+    if (termData.resizeObserver) {
+      termData.resizeObserver.disconnect();
+      termData.resizeObserver = null;
+    }
+
+    // Dispose terminal to free memory (we'll recreate on reactivation)
+    if (termData.terminal) {
+      termData.terminal.dispose();
+      termData.terminal = null;
+    }
+
+    // Mark as inactive
+    termData.isActive = false;
+    termData.lastActivity = Date.now();
+    terminalActiveState.active.delete(sessionId);
+    terminalActiveState.inactive.add(sessionId);
+
+    debugLog(`Deactivated terminal: ${sessionId} (saving resources)`);
+  } catch (err) {
+    debugError('Failed to deactivate terminal:', err);
+  }
+}
+
+// Create a placeholder for a terminal (not activated yet)
+async function createTerminalPlaceholder(project) {
+  const runningTask = project.tasks.find(t => t.sessionRunning);
+  const sessionId = runningTask?.id || `proj-${project.id}`;
+
+  // Initialize tracking data
+  state.terminalView.terminals.set(sessionId, {
+    terminal: null,
+    ws: null,
+    containerId: `terminal-${sessionId}`,
+    projectPath: project.path,
+    isActive: false,
+    lastActivity: null
+  });
+
+  // Track session
+  if (!state.terminalView.projectSessions.has(project.id)) {
+    state.terminalView.projectSessions.set(project.id, new Set());
+  }
+  state.terminalView.projectSessions.get(project.id).add(sessionId);
+
+  // Add to inactive set initially
+  terminalActiveState.inactive.add(sessionId);
+}
+
+// Initialize a single project's terminal
+async function initializeProjectTerminal(project) {
+  // Find first task with running session, or use project ID as session
+  const runningTask = project.tasks.find(t => t.sessionRunning);
+  const sessionId = runningTask?.id || `proj-${project.id}`;
+
+  const containerId = `terminal-${sessionId}`;
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  // Start session if not running
+  if (!runningTask) {
+    await startProjectSession(sessionId, project.path);
+  }
+
+  // Create and connect terminal
+  await createTerminalInstance(containerId, sessionId, project.path);
+
+  // Track session
+  if (!state.terminalView.projectSessions.has(project.id)) {
+    state.terminalView.projectSessions.set(project.id, new Set());
+  }
+  state.terminalView.projectSessions.get(project.id).add(sessionId);
+}
+
+// Create a terminal instance for a specific container
+async function createTerminalInstance(containerId, sessionId, projectPath) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+
+  const existingTermData = state.terminalView.terminals.get(sessionId);
+  if (existingTermData && existingTermData.terminal) {
+    // Terminal already exists, just reconnect
+    if (!existingTermData.ws) {
+      await connectWebSocket(sessionId);
+    }
+    return;
+  }
+
+  try {
+    // Get Terminal from global scope (loaded by loadXTerm function)
+    const Terminal = window.Terminal;
+
+    if (!Terminal) {
+      throw new Error('Terminal not loaded. Call loadXTerm() first.');
+    }
+
+    // Clear container content (e.g., from "SESSION NOT RUNNING" message)
+    container.innerHTML = '';
+
+    // Create terminal instance with reduced scrollback for RAM optimization
+    const terminal = new Terminal({
+      cursorBlink: true,
+      fontSize: 13,
+      fontFamily: 'Cascadia Code, monospace',
+      scrollback: 1000, // Reduced from 10000 for RAM optimization
+      allowProposedApi: true,
+      theme: {
+        background: '#1e1e1e',
+        foreground: '#d4d4d4',
+        cursor: '#ffffff'
+      }
+    });
+
+    terminal.open(container);
+
+    // Store terminal reference before WebSocket connection
+    const termData = state.terminalView.terminals.get(sessionId) || {};
+    termData.terminal = terminal;
+    termData.containerId = containerId;
+    termData.projectPath = projectPath;
+    termData.isActive = true;
+    termData.lastActivity = Date.now();
+    termData.writeBuffer = []; // Buffer for writes before WebSocket connects
+    state.terminalView.terminals.set(sessionId, termData);
+
+    // Load FitAddon if available for automatic terminal resizing
+    let fitAddon = null;
+    try {
+      if (window.FitAddon && window.FitAddon.FitAddon) {
+        fitAddon = new window.FitAddon.FitAddon();
+        terminal.loadAddon(fitAddon);
+        fitAddon.fit();
+        debugLog(`FitAddon loaded for session: ${sessionId}`);
+      }
+    } catch (e) {
+      debugError('Failed to load FitAddon:', e);
+    }
+
+    // Store fitAddon reference for later use
+    termData.fitAddon = fitAddon;
+
+    // Add ResizeObserver to handle container resize (e.g., window resize)
+    const resizeObserver = new ResizeObserver(entries => {
+      for (const entry of entries) {
+        if (fitAddon) {
+          // Use FitAddon for automatic fitting
+          fitAddon.fit();
+        } else {
+          // Fallback: Recalculate terminal dimensions manually
+          const { width, height } = entry.contentRect;
+          if (width > 0 && height > 0) {
+            const charWidth = 8.5;
+            const lineHeight = 17;
+            const newCols = Math.max(80, Math.floor(width / charWidth));
+            const newRows = Math.max(24, Math.floor(height / lineHeight));
+
+            // Only resize if dimensions actually changed
+            if (terminal.cols !== newCols || terminal.rows !== newRows) {
+              terminal.resize(newCols, newRows);
+            }
+          }
+        }
+      }
+    });
+    resizeObserver.observe(container);
+
+    // Store resize observer for cleanup
+    termData.resizeObserver = resizeObserver;
+
+    // Connect WebSocket
+    await connectWebSocket(sessionId);
+
+  } catch (err) {
+    debugError('Failed to create terminal instance:', err);
+    const container = document.getElementById(containerId);
+    if (container) {
+      container.innerHTML = '<p style="color: #f14668; padding: 1rem;">Failed to load terminal</p>';
+    }
+  }
+}
+
+// Connect WebSocket for a terminal (separate function for reconnection)
+async function connectWebSocket(sessionId) {
+  const termData = state.terminalView.terminals.get(sessionId);
+  if (!termData || !termData.terminal) return;
+
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const host = window.location.host;
+  const wsUrl = `${protocol}//${host}/terminal?taskId=${sessionId}`;
+
+  // Close existing WebSocket if any
+  if (termData.ws) {
+    termData.ws.close();
+  }
+
+  const ws = new WebSocket(wsUrl);
+
+  ws.onopen = () => {
+    debugLog(`Terminal view connected for session: ${sessionId}`);
+    termData.terminal.focus();
+
+    // Flush any buffered writes
+    if (termData.writeBuffer && termData.writeBuffer.length > 0) {
+      termData.writeBuffer.forEach(data => termData.terminal.write(data));
+      termData.writeBuffer = [];
+    }
+  };
+
+  ws.onmessage = (event) => {
+    try {
+      const msg = JSON.parse(event.data);
+      if (msg.type === 'output') {
+        // Batch writes using requestAnimationFrame for smoother rendering
+        if (!termData.writePending) {
+          termData.writePending = true;
+          requestAnimationFrame(() => {
+            termData.terminal.write(msg.data);
+            termData.writePending = false;
+          });
+        } else {
+          // Buffer if write is pending
+          if (!termData.writeBuffer) termData.writeBuffer = [];
+          termData.writeBuffer.push(msg.data);
+        }
+        termData.lastActivity = Date.now();
+      } else if (msg.type === 'exit') {
+        termData.terminal.write('\r\n\x1b[1;33m' + msg.data + '\x1b[0m\r\n');
+      } else if (msg.type === 'error') {
+        termData.terminal.write('\r\n\x1b[1;31mError: ' + msg.data + '\x1b[0m\r\n');
+      }
+    } catch (e) {
+      debugError('Failed to parse WebSocket message:', e);
+    }
+  };
+
+  ws.onclose = () => {
+    debugLog(`Terminal view disconnected for session: ${sessionId}`);
+    termData.ws = null;
+  };
+
+  ws.onerror = (error) => {
+    debugError('WebSocket error:', error);
+    if (termData.terminal) {
+      termData.terminal.write('\r\n\x1b[1;31mConnection error\x1b[0m\r\n');
+    }
+  };
+
+  // Handle terminal input with debouncing
+  let inputBuffer = [];
+  let inputTimeout = null;
+
+  termData.terminal.onData((data) => {
+    // For interactive input, send immediately
+    // For bulk paste, buffer and send in chunks
+    if (data.length > 10) {
+      // Likely a paste - buffer it
+      inputBuffer.push(data);
+      clearTimeout(inputTimeout);
+      inputTimeout = setTimeout(() => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'input', input: inputBuffer.join('') }));
+          inputBuffer = [];
+        }
+      }, 16); // ~60fps
+    } else {
+      // Regular typing - send immediately
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'input', input: data }));
+      }
+    }
+    termData.lastActivity = Date.now();
+  });
+
+  // Handle terminal resize with throttling
+  let resizeTimeout = null;
+  termData.terminal.onResize((dims) => {
+    clearTimeout(resizeTimeout);
+    resizeTimeout = setTimeout(() => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          type: 'resize',
+          cols: dims.cols,
+          rows: dims.rows
+        }));
+      }
+    }, 100); // Throttle resize events
+  });
+
+  termData.ws = ws;
+}
+
+// Start a terminal session (for primary or extra sessions)
+window.startPrimaryTerminalSession = async function(projectId, projectPath, sessionId) {
+  try {
+    // Update UI to show loading
+    const container = document.getElementById(`terminal-${sessionId}`);
+    if (container) {
+      container.innerHTML = `
+        <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: #888; padding: 2rem;">
+          <i class="bx bx-loader-alt bx-spin" style="font-size: 2rem; margin-bottom: 1rem;"></i>
+          <p>Connecting...</p>
+        </div>
+      `;
+    }
+
+    // Check if this is a task session (UUID format) or project session (proj-*)
+    const isTaskSession = /^[a-f0-9-]{36}$/.test(sessionId);
+    let shouldStartSession = true;
+
+    if (isTaskSession) {
+      // For task sessions, check if the task is already running
+      const task = findTask(sessionId);
+      if (task?.sessionRunning) {
+        shouldStartSession = false; // Don't start, just connect
+        debugLog(`Task ${sessionId} is already running, just connecting terminal`);
+      }
+    } else {
+      // For project sessions (proj-*), check if tmux session exists
+      // We'll let the server-side check handle this
+    }
+
+    // Only start session if needed
+    if (shouldStartSession) {
+      if (isTaskSession) {
+        // For task sessions, show a message that the user should start from the card
+        showToast('Please start the session from the task card first', 'warning');
+        const container = document.getElementById(`terminal-${sessionId}`);
+        if (container) {
+          container.innerHTML = `
+            <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: #f5f5f5; padding: 2rem;">
+              <i class="bx bx-info-circle" style="font-size: 2rem; margin-bottom: 1rem;"></i>
+              <p>Session not running</p>
+              <p style="font-size: 0.8rem; margin-top: 0.5rem;">Start the task from the card view first</p>
+            </div>
+          `;
+        }
+        return;
+      } else {
+        // For project sessions, start the tmux session
+        await startProjectSession(sessionId, projectPath);
+      }
+    }
+
+    // Activate the terminal (creates xterm and connects WebSocket)
+    await activateTerminal(sessionId, projectId);
+
+    showToast('Terminal connected!', 'success');
+  } catch (err) {
+    debugError('Failed to start terminal session:', err);
+    showToast('Failed to connect terminal: ' + err.message, 'danger');
+
+    // Show error in container
+    const container = document.getElementById(`terminal-${sessionId}`);
+    if (container) {
+      container.innerHTML = `
+        <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: #f14668; padding: 2rem;">
+          <i class="bx bx-x-circle" style="font-size: 2rem; margin-bottom: 1rem;"></i>
+          <p>Failed to connect</p>
+          <button class="button is-small is-neobrutalism mt-2" onclick="startPrimaryTerminalSession('${projectId}', '${escapeHtml(projectPath)}', '${sessionId}')">
+            <span class="icon"><i class="bx bx-refresh"></i></span>
+            <span>Retry</span>
+          </button>
+        </div>
+      `;
+    }
+  }
+};
+
+// Add a new terminal session for a project
+window.addNewTerminalSession = async function(projectId, projectPath) {
+  // Generate unique session ID
+  const sessionId = `${projectId}-extra-${Date.now()}`;
+  const sessionSuffix = Date.now().toString().slice(-4);
+
+  // Get project body container
+  const bodyEl = document.getElementById(`terminal-body-${projectId}`);
+  if (!bodyEl) return;
+
+  // Create new terminal instance element with start button
+  const terminalDiv = document.createElement('div');
+  terminalDiv.className = 'terminal-instance';
+  terminalDiv.dataset.sessionId = sessionId;
+  terminalDiv.innerHTML = `
+    <div class="terminal-header-mini">
+      <span class="session-title">Session ${sessionSuffix}</span>
+      <div class="terminal-mini-actions">
+        <button class="button is-small is-success" onclick="startPrimaryTerminalSession('${projectId}', '${escapeHtml(projectPath)}', '${sessionId}')" title="Start Session">
+          <span class="icon"><i class="bx bx-play" style="font-size: 0.8rem;"></i></span>
+        </button>
+        <button class="delete is-small" onclick="closeTerminalSession('${projectId}', '${sessionId}')" title="Close">&times;</button>
+      </div>
+    </div>
+    <div class="terminal-container-placeholder" id="terminal-${sessionId}" data-session-id="${sessionId}" data-project-id="${projectId}">
+      <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: #888; padding: 2rem;">
+        <i class="bx bx-plus-circle" style="font-size: 2rem; margin-bottom: 1rem; opacity: 0.5;"></i>
+        <p>New session ready</p>
+        <p style="font-size: 0.8rem; margin-top: 0.5rem;">Click play to start</p>
+      </div>
+    </div>
+  `;
+  bodyEl.appendChild(terminalDiv);
+
+  // Initialize tracking data
+  state.terminalView.terminals.set(sessionId, {
+    terminal: null,
+    ws: null,
+    containerId: `terminal-${sessionId}`,
+    projectPath: projectPath,
+    isActive: false,
+    lastActivity: null,
+    createdAt: Date.now()
+  });
+
+  // Track in project sessions
+  if (!state.terminalView.projectSessions.has(projectId)) {
+    state.terminalView.projectSessions.set(projectId, new Set());
+  }
+  state.terminalView.projectSessions.get(projectId).add(sessionId);
+
+  // Update metrics
+  state.terminalView.metrics.totalCreated++;
+
+  // Update performance display
+  updatePerformanceDisplay();
+
+  showToast('New session added. Click play to start.', 'info');
+};
+
+// Update performance metrics display
+function updatePerformanceDisplay() {
+  const metrics = state.terminalView.metrics;
+  const activeCount = terminalActiveState.active.size;
+  const inactiveCount = terminalActiveState.inactive.size;
+
+  // Estimate RAM usage: ~30MB per active terminal, ~5MB per inactive
+  const estimatedRam = (activeCount * 30) + (inactiveCount * 5);
+  metrics.currentRamUsage = estimatedRam;
+  metrics.peakRamUsage = Math.max(metrics.peakRamUsage, estimatedRam);
+  metrics.wsConnections = activeCount;
+  metrics.lastUpdate = Date.now();
+
+  // Update performance indicator if exists
+  let perfIndicator = document.getElementById('terminal-performance-indicator');
+  if (!perfIndicator) {
+    perfIndicator = document.createElement('div');
+    perfIndicator.id = 'terminal-performance-indicator';
+    perfIndicator.style.cssText = `
+      position: fixed;
+      bottom: 60px;
+      right: 24px;
+      background: rgba(0,0,0,0.8);
+      color: white;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-family: monospace;
+      z-index: 1000;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.3s;
+    `;
+    document.body.appendChild(perfIndicator);
+  }
+
+  // Show when in terminal view
+  if (state.viewMode === 'terminal') {
+    perfIndicator.style.opacity = '1';
+    perfIndicator.innerHTML = `
+      📊 Terminal View Performance:
+      Active: ${activeCount} | Inactive: ${inactiveCount}
+      RAM: ~${estimatedRam}MB | Peak: ${metrics.peakRamUsage}MB
+      Sessions: ${metrics.totalCreated} created
+    `;
+  } else {
+    perfIndicator.style.opacity = '0';
+  }
+}
+
+// Get performance report
+window.getTerminalPerformanceReport = function() {
+  const metrics = state.terminalView.metrics;
+  const activeCount = terminalActiveState.active.size;
+  const inactiveCount = terminalActiveState.inactive.size;
+
+  return {
+    activeTerminals: activeCount,
+    inactiveTerminals: inactiveCount,
+    totalCreated: metrics.totalCreated,
+    totalDisposed: metrics.totalDisposed,
+    estimatedRamMB: metrics.currentRamUsage,
+    peakRamMB: metrics.peakRamUsage,
+    webSocketConnections: metrics.wsConnections,
+    timestamp: new Date(metrics.lastUpdate).toISOString()
+  };
+};
+
+// Start a project session (tmux)
+async function startProjectSession(sessionId, projectPath) {
+  try {
+    await fetch('/api/terminal/start-session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, projectPath })
+    });
+  } catch (err) {
+    debugError('Failed to start session:', err);
+  }
+}
+
+// Close a terminal session
+window.closeTerminalSession = async function(projectId, sessionId) {
+  // Close WebSocket
+  const termData = state.terminalView.terminals.get(sessionId);
+  if (termData) {
+    try {
+      if (termData.ws) termData.ws.close();
+      if (termData.terminal) termData.terminal.dispose();
+    } catch (e) {
+      debugError('Error closing terminal:', e);
+    }
+    state.terminalView.terminals.delete(sessionId);
+  }
+
+  // Remove from project sessions
+  const sessions = state.terminalView.projectSessions.get(projectId);
+  if (sessions) {
+    sessions.delete(sessionId);
+  }
+
+  // Remove DOM element
+  const terminalEl = document.querySelector(`.terminal-instance[data-session-id="${sessionId}"]`);
+  if (terminalEl) {
+    terminalEl.remove();
+  }
+
+  // Kill tmux session
+  try {
+    await fetch(`/api/sessions/${sessionId}/stop`, { method: 'POST' });
+  } catch (err) {
+    debugError('Failed to stop session:', err);
+  }
+};
+
+// Open Monaco for a project
+window.openProjectMonaco = function(projectId, projectPath) {
+  state.monaco.taskId = projectId;
+  state.monaco.projectPath = projectPath;
+  state.monaco.projectName = ''; // Can be fetched from project data
+  openModal('modal-monaco');
+  loadMonacoIfNeeded();
+};
 
 function startTaskDetailPolling() {
   // Clear existing interval
@@ -4407,12 +5512,44 @@ function attachEventListeners() {
     themeToggleBtn.addEventListener('click', toggleTheme);
   }
 
+  // View toggle button (Card View / Terminal View)
+  const viewToggleBtn = document.getElementById('viewToggle');
+  if (viewToggleBtn) {
+    viewToggleBtn.addEventListener('click', toggleViewMode);
+    // Set initial button state based on loaded view mode
+    if (state.viewMode === 'card') {
+      viewToggleBtn.innerHTML = '<span class="icon"><i class="bx bx-grid-alt"></i></span><span>Card View</span>';
+      viewToggleBtn.title = 'Switch to Terminal View';
+    } else {
+      viewToggleBtn.innerHTML = '<span class="icon"><i class="bx bx-terminal"></i></span><span>Terminal View</span>';
+      viewToggleBtn.title = 'Switch to Card View';
+    }
+  }
+
   // Listen for localStorage changes (for multi-tab sync)
   const storageHandler = (e) => {
     if (e.key === THEME_STORAGE_KEY && e.newValue) {
       const newTheme = e.newValue === THEMES.DARK ? THEMES.DARK : THEMES.LIGHT;
       applyTheme(newTheme);
       debugLog(`Theme synced from localStorage: ${newTheme}`);
+    } else if (e.key === 'truthboard-viewmode' && e.newValue) {
+      // Sync view mode across tabs
+      if (e.newValue === 'card' || e.newValue === 'terminal') {
+        state.viewMode = e.newValue;
+        // Update button state
+        const viewToggleBtn = document.getElementById('viewToggle');
+        if (viewToggleBtn) {
+          if (state.viewMode === 'card') {
+            viewToggleBtn.innerHTML = '<span class="icon"><i class="bx bx-grid-alt"></i></span><span>Card View</span>';
+            viewToggleBtn.title = 'Switch to Terminal View';
+          } else {
+            viewToggleBtn.innerHTML = '<span class="icon"><i class="bx bx-terminal"></i></span><span>Terminal View</span>';
+            viewToggleBtn.title = 'Switch to Card View';
+          }
+        }
+        renderBoardView();
+        debugLog(`View mode synced from localStorage: ${e.newValue}`);
+      }
     }
   };
   memoryTracker.addEventListener(window, 'storage', storageHandler);
@@ -4478,6 +5615,17 @@ window.applyTheme = applyTheme;
 async function init() {
   // Initialize theme first
   initTheme();
+
+  // Load saved view mode preference
+  try {
+    const savedViewMode = localStorage.getItem('truthboard-viewmode');
+    if (savedViewMode === 'card' || savedViewMode === 'terminal') {
+      state.viewMode = savedViewMode;
+      debugLog(`Restored view mode: ${savedViewMode}`);
+    }
+  } catch (err) {
+    debugError('Failed to load view mode preference:', err);
+  }
 
   try {
     state.systemInfo = await API.getSystemInfo();
@@ -4834,7 +5982,7 @@ memoryTracker.addEventListener(document, 'resume', () => {
 
   // Restart intervals
   if (!state.sessionPollInterval) {
-    state.sessionPollInterval = memoryTracker.addInterval(setInterval(pollSessionStatuses, 5000));
+    state.sessionPollInterval = memoryTracker.addInterval(setInterval(pollSessionStatuses, 2000));
   }
   if (state.monaco.liveServerRunning && !state.monaco.liveServerInterval) {
     state.monaco.liveServerInterval = memoryTracker.addInterval(setInterval(checkLiveServerStatus, 5000));
@@ -5220,8 +6368,11 @@ document.addEventListener('keydown', async (e) => {
 });
 
 // Store interval reference for cleanup
-// Optimized: Increased from 1000ms to 5000ms to reduce CPU usage
-state.sessionPollInterval = memoryTracker.addInterval(setInterval(pollSessionStatuses, 5000));
+// Optimized: Reduced from 5000ms to 2000ms for better responsiveness
+state.sessionPollInterval = memoryTracker.addInterval(setInterval(pollSessionStatuses, 2000));
+
+// Initial poll to check for waiting sessions immediately on page load
+pollSessionStatuses();
 
 // Clean up intervals on visibility change (when tab is hidden)
 const visibilityChangeHandler = () => {
@@ -5238,7 +6389,7 @@ const visibilityChangeHandler = () => {
   } else {
     // Page is visible again, resume polling
     if (!state.sessionPollInterval) {
-      state.sessionPollInterval = memoryTracker.addInterval(setInterval(pollSessionStatuses, 5000));
+      state.sessionPollInterval = memoryTracker.addInterval(setInterval(pollSessionStatuses, 2000));
     }
     if (state.monaco.liveServerRunning && !state.monaco.liveServerInterval) {
       state.monaco.liveServerInterval = memoryTracker.addInterval(setInterval(checkLiveServerStatus, 5000));
