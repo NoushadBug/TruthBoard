@@ -44,6 +44,40 @@ function startClaudeSession(index) {
   return ptyProcess;
 }
 
+// Function to kill a tmux session
+function killTmuxSession(index) {
+  const sessionId = `grid-terminal-${index}`;
+  try {
+    // Kill the tmux session
+    const { spawn } = require('child_process');
+    spawn('tmux', ['kill-session', '-t', sessionId], {
+      stdio: 'ignore'
+    });
+  } catch (err) {
+    // Ignore errors if session doesn't exist
+  }
+}
+
+// API endpoint to stop all terminals
+app.get('/api/stop-all', (req, res) => {
+  terminalSessions.forEach((session, index) => {
+    try {
+      killTmuxSession(index);
+      if (session.ptyProcess) {
+        session.ptyProcess.write('\x03'); // Ctrl+C
+        session.ptyProcess.destroy();
+      }
+      if (session.ws) {
+        session.ws.close();
+      }
+    } catch (err) {
+      console.error(`Error stopping terminal #${index}:`, err);
+    }
+  });
+  terminalSessions.clear();
+  res.json({ success: true, message: 'All terminals stopped' });
+});
+
 // WebSocket connection handler
 wss.on('connection', (ws, req) => {
   const url = new URL(req.url, `ws://${req.headers.host}`);
@@ -91,11 +125,12 @@ wss.on('connection', (ws, req) => {
   // Handle WebSocket close
   ws.on('close', () => {
     console.log(`Terminal #${index} disconnected`);
-    ptyProcess.write('\x03'); // Send Ctrl+C before closing
-    setTimeout(() => {
+    // Kill the tmux session on disconnect
+    killTmuxSession(index);
+    if (ptyProcess) {
       ptyProcess.destroy();
-      terminalSessions.delete(index);
-    }, 100);
+    }
+    terminalSessions.delete(index);
   });
 
   // Handle WebSocket error
@@ -109,6 +144,10 @@ process.on('SIGINT', () => {
   console.log('\nShutting down terminal sessions...');
 
   // Kill all tmux sessions
+  for (let i = 0; i < 16; i++) {
+    killTmuxSession(i);
+  }
+
   terminalSessions.forEach((session, index) => {
     try {
       session.ptyProcess.write('\x03'); // Ctrl+C
@@ -131,8 +170,8 @@ server.listen(PORT, HOST, () => {
 ║                                                           ║
 ║   TERMINAL GRID - CLAUDE CODE FLEET                       ║
 ║                                                           ║
-║   4x4 Grid (16 terminals)                                 ║
-║   Each terminal runs: claude --dangerously-skip-permission ║
+║   Grid sizes: 2x2, 3x3, or 4x4                           ║
+║   Each terminal runs: claude --dangerously-skip-permission  ║
 ║                                                           ║
 ║   Server running at: http://${HOST}:${PORT}                ║
 ║                                                           ║
