@@ -372,12 +372,7 @@
         terminal.write('\r\n\x1b[31mConnection error\x1b[0m\r\n');
       };
 
-      // Send user input to server
-      terminal.onData((data) => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(data);
-        }
-      });
+      // No user input - read-only terminal
 
       // Handle resize
       terminal.onResize(({ cols, rows }) => {
