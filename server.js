@@ -17,7 +17,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 // Store active terminal sessions
 const terminalSessions = new Map();
 
-// Function to start a Claude Code session with dangerouslyDisableSandbox
+// Function to start a Claude Code session with dangerously-skip-permission
 function startClaudeSession(index) {
   const sessionId = `grid-terminal-${index}`;
 
@@ -35,9 +35,9 @@ function startClaudeSession(index) {
     env: process.env
   });
 
-  // Auto-run Claude Code with dangerouslyDisableSandbox
+  // Auto-run Claude Code with dangerously-skip-permission
   setTimeout(() => {
-    const command = 'claude --dangerouslyDisableSandbox\n';
+    const command = 'claude --dangerously-skip-permission\n';
     ptyProcess.write(command);
   }, 500);
 
@@ -132,7 +132,7 @@ server.listen(PORT, HOST, () => {
 ║   TERMINAL GRID - CLAUDE CODE FLEET                       ║
 ║                                                           ║
 ║   4x4 Grid (16 terminals)                                 ║
-║   Each terminal runs: claude --dangerouslyDisableSandbox  ║
+║   Each terminal runs: claude --dangerously-skip-permission ║
 ║                                                           ║
 ║   Server running at: http://${HOST}:${PORT}                ║
 ║                                                           ║
