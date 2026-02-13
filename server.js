@@ -17,7 +17,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 // Store active terminal sessions
 const terminalSessions = new Map();
 
-// Function to start a Claude Code session with dangerously-skip-permission
+// Function to start a terminal session (just a normal shell)
 function startClaudeSession(index) {
   const sessionId = `grid-terminal-${index}`;
 
@@ -25,8 +25,7 @@ function startClaudeSession(index) {
   const ptyProcess = pty.spawn('tmux', [
     'new-session',
     '-d',
-    '-s', sessionId,
-    '-n', 'claude'
+    '-s', sessionId
   ], {
     name: 'xterm-256color',
     cols: 80,
@@ -34,12 +33,6 @@ function startClaudeSession(index) {
     cwd: process.env.HOME || process.cwd(),
     env: process.env
   });
-
-  // Auto-run Claude Code with dangerously-skip-permission
-  setTimeout(() => {
-    const command = 'claude --dangerously-skip-permission\n';
-    ptyProcess.write(command);
-  }, 500);
 
   return ptyProcess;
 }
@@ -171,7 +164,7 @@ server.listen(PORT, HOST, () => {
 ║   TERMINAL GRID - CLAUDE CODE FLEET                       ║
 ║                                                           ║
 ║   Grid sizes: 2x2, 3x3, or 4x4                           ║
-║   Each terminal runs: claude --dangerously-skip-permission  ║
+║   Normal terminal sessions - run whatever you want           ║
 ║                                                           ║
 ║   Server running at: http://${HOST}:${PORT}                ║
 ║                                                           ║
