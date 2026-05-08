@@ -26,7 +26,6 @@
       flex-direction: column;
     }
 
-    /* Control Bar */
     .control-bar {
       background: #161b22;
       border-bottom: 1px solid #30363d;
@@ -65,7 +64,6 @@
       letter-spacing: 0.5px;
     }
 
-    /* Buttons */
     .btn {
       background: #21262d;
       border: 1px solid #30363d;
@@ -114,7 +112,6 @@
       background: #f85149;
     }
 
-    /* Grid Size Selector */
     .grid-select {
       background: #0d1117;
       border: 1px solid #30363d;
@@ -135,7 +132,66 @@
       padding: 8px;
     }
 
-    /* Main Content */
+    .sessions-panel {
+      background: #161b22;
+      border-bottom: 1px solid #30363d;
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-shrink: 0;
+      min-height: 40px;
+    }
+
+    .sessions-panel-title {
+      color: #58a6ff;
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .sessions-list {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .session-item {
+      background: #21262d;
+      border: 1px solid #30363d;
+      border-radius: 4px;
+      padding: 4px 8px;
+      font-size: 10px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #8b949e;
+    }
+
+    .session-item.connected {
+      border-color: #3fb950;
+      color: #3fb950;
+    }
+
+    .session-item.disconnected {
+      border-color: #484f58;
+      color: #484f58;
+    }
+
+    .session-item-index {
+      font-weight: 600;
+    }
+
+    .session-item-project {
+      color: #c9d1d9;
+      max-width: 100px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
     .main-content {
       flex: 1;
       overflow: hidden;
@@ -143,7 +199,6 @@
       flex-direction: column;
     }
 
-    /* Terminal Grid */
     .terminal-grid {
       display: grid;
       gap: 4px;
@@ -167,7 +222,6 @@
       grid-template-rows: repeat(4, 1fr);
     }
 
-    /* Terminal Cell */
     .terminal-cell {
       background: #010409;
       border-radius: 6px;
@@ -181,7 +235,6 @@
       box-shadow: 0 0 0 1px #58a6ff;
     }
 
-    /* Terminal Header */
     .terminal-header {
       position: absolute;
       top: 0;
@@ -225,59 +278,103 @@
     .status-error .status-dot { background: #da3633; }
     .status-connecting .status-dot { background: #d29922; }
 
-    .restart-btn {
+    .terminal-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
       margin-left: 8px;
+    }
+
+    .action-btn {
       background: #21262d;
-      border: none;
+      border: 1px solid #30363d;
       color: #8b949e;
-      padding: 2px 8px;
-      font-size: 10px;
+      padding: 2px 6px;
+      font-size: 9px;
       cursor: pointer;
-      border-radius: 4px;
-      opacity: 0;
-      transition: opacity 0.15s;
+      border-radius: 3px;
+      transition: all 0.15s;
     }
 
-    .terminal-cell:hover .restart-btn {
-      opacity: 1;
-    }
-
-    .restart-btn:hover {
+    .action-btn:hover {
       background: #30363d;
       color: #c9d1d9;
+      border-color: #8b949e;
     }
 
-    /* Terminal Container */
+    .action-btn-stop:hover {
+      background: #da3633;
+      border-color: #f85149;
+      color: #ffffff;
+    }
+
+    .action-btn-stop.running {
+      background: #da3633;
+      border-color: #f85149;
+      color: #ffffff;
+    }
+
+    .action-btn-stop.stopped {
+      background: #238636;
+      border-color: #2ea043;
+      color: #ffffff;
+    }
+
+    .action-btn-intercept:hover {
+      background: #d29922;
+      border-color: #e3b341;
+      color: #ffffff;
+    }
+
+    .project-select {
+      background: #0d1117;
+      border: 1px solid #30363d;
+      color: #c9d1d9;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 10px;
+      cursor: pointer;
+      max-width: 120px;
+      margin-right: 8px;
+    }
+
+    .project-select:focus {
+      outline: none;
+      border-color: #58a6ff;
+    }
+
+    .project-select option {
+      background: #161b22;
+    }
+
     .terminal-container {
       height: 100%;
       padding-top: 28px;
       box-sizing: border-box;
     }
 
-    /* xterm.js Styles */
+    /* xterm.js styles */
     .xterm {
-      padding: 8px;
-      font-family: 'Cascadia Code', 'SF Mono', 'Consolas', 'Courier New', monospace !important;
-      font-size: 13px;
-      line-height: 1.2;
+      font-family: 'Cascadia Code', monospace !important;
     }
 
     .xterm-viewport {
       overflow-y: auto !important;
     }
 
-    .xterm .xterm-viewport {
-      background-color: #010409 !important;
-    }
-
-    /* Hide cursor when not in terminal */
-    .xterm:focus {
-      outline: none;
+    /* Hide xterm.js helper textarea */
+    .xterm-helper-textarea {
+      position: absolute !important;
+      opacity: 0 !important;
+      top: -9999px !important;
+      left: -9999px !important;
+      width: 0 !important;
+      height: 0 !important;
+      pointer-events: none !important;
     }
   </style>
 </head>
 <body>
-  <!-- Control Bar -->
   <div class="control-bar">
     <div class="control-bar-title">
       <i class="bx bx-terminal"></i>
@@ -307,17 +404,23 @@
     </div>
   </div>
 
-  <!-- Main Content -->
+  <div class="sessions-panel" id="sessionsPanel">
+    <div class="sessions-panel-title">
+      <i class="bx bx-list-ul"></i>
+      <span>TMUX SESSIONS</span>
+    </div>
+    <div class="sessions-list" id="sessionsList"></div>
+  </div>
+
   <div class="main-content">
     <div class="terminal-grid grid-4x4" id="terminalGrid"></div>
   </div>
 
   <script type="module">
-    import { Terminal } from 'https://esm.sh/xterm@5.3.0/lib/xterm.js';
-    import { WebLinksAddon } from 'https://esm.sh/xterm-addon-web-links@0.9.0/lib/xterm-addon-web-links.js';
-    import { FitAddon } from 'https://esm.sh/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.js';
+    import { Terminal } from 'https://esm.sh/xterm@5.3.0';
+    import { FitAddon } from 'https://esm.sh/xterm-addon-fit@0.8.0';
+    import { WebLinksAddon } from 'https://esm.sh/xterm-addon-web-links@0.9.0';
 
-    // Configuration
     const GRID_CONFIG = {
       '2x2': { total: 4 },
       '3x3': { total: 9 },
@@ -327,14 +430,136 @@
     let currentGridSize = '4x4';
     const terminals = new Map();
     const terminalStates = new Map();
+    const terminalProjects = new Map();
+    let allProjects = [];
+    let sessionsWs = null;
 
-    // Initialize grid
+    // Connect to sessions WebSocket
+    function connectSessionsWebSocket() {
+      if (sessionsWs) return;
+
+      sessionsWs = new WebSocket(`ws://${window.location.host}/tmux-sessions`);
+
+      sessionsWs.onopen = () => {
+        console.log('Sessions WebSocket connected');
+      };
+
+      sessionsWs.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === 'sessions') {
+            updateSessionsPanel(msg.data);
+            updateTerminalButtons(msg.data);
+          }
+        } catch (err) {
+          console.error('Error parsing sessions message:', err);
+        }
+      };
+
+      sessionsWs.onclose = () => {
+        console.log('Sessions WebSocket disconnected, reconnecting...');
+        sessionsWs = null;
+        setTimeout(connectSessionsWebSocket, 3000);
+      };
+
+      sessionsWs.onerror = (err) => {
+        console.error('Sessions WebSocket error:', err);
+      };
+    }
+
+    // Update sessions panel
+    function updateSessionsPanel(sessions) {
+      const list = document.getElementById('sessionsList');
+      if (!list) return;
+
+      list.innerHTML = sessions.map(session => {
+        const statusClass = session.status === 'connected' ? 'connected' : 'disconnected';
+        const projectName = session.projectPath ? session.projectPath.split('/').filter(Boolean).pop() : 'No Project';
+        return `
+          <div class="session-item ${statusClass}" data-index="${session.index}">
+            <span class="session-item-index">#${session.index + 1}</span>
+            <span class="status-dot"></span>
+            <span class="session-item-project">${projectName}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Update terminal buttons based on connection status
+    function updateTerminalButtons(sessions) {
+      sessions.forEach(session => {
+        const cell = document.querySelector(`.terminal-cell:nth-child(${session.index + 1})`);
+        if (!cell) return;
+
+        const stopBtn = cell.querySelector('.action-btn-stop');
+        if (!stopBtn) return;
+
+        if (session.status === 'connected') {
+          stopBtn.textContent = 'Stop';
+          stopBtn.title = 'Stop';
+          stopBtn.classList.remove('stopped');
+          stopBtn.classList.add('running');
+        } else {
+          stopBtn.textContent = 'Start';
+          stopBtn.title = 'Start';
+          stopBtn.classList.remove('running');
+          stopBtn.classList.add('stopped');
+        }
+      });
+    }
+
+    // Fetch projects from API
+    async function fetchProjects() {
+      try {
+        const response = await fetch('/api/projects');
+        const data = await response.json();
+        if (data.success) {
+          allProjects = data.projects;
+          // Update all dropdowns
+          document.querySelectorAll('.project-select').forEach(select => {
+            select.innerHTML = '<option value="">No Project</option>';
+            allProjects.forEach(project => {
+              const option = document.createElement('option');
+              option.value = project.path;
+              option.textContent = project.name;
+              select.appendChild(option);
+            });
+          });
+        }
+      } catch (err) {
+        console.error('Error fetching projects:', err);
+      }
+    }
+
+    // Handle terminal actions
+    function handleTerminalAction(index, action) {
+      const terminal = terminals.get(index);
+      const cell = document.querySelector(`.terminal-cell:nth-child(${index + 1})`);
+      if (!cell) return;
+
+      const stopBtn = cell.querySelector('.action-btn-stop');
+      const isRunning = stopBtn && stopBtn.textContent === 'Stop';
+
+      if (action === 'stop') {
+        if (isRunning) {
+          stopTerminal(index);
+        } else {
+          startTerminal(index);
+        }
+      } else if (action === 'restart') {
+        restartTerminal(index);
+      } else if (action === 'intercept') {
+        if (terminal && terminal.ws && terminal.ws.readyState === WebSocket.OPEN) {
+          terminal.ws.send(JSON.stringify({ type: 'intercept' }));
+        }
+      }
+    }
+
     function initGrid(size) {
       currentGridSize = size;
       const config = GRID_CONFIG[size];
       const grid = document.getElementById('terminalGrid');
 
-      // Cleanup existing terminals
       terminals.forEach((t, i) => {
         try {
           if (t.ws) t.ws.close();
@@ -343,57 +568,85 @@
       });
       terminals.clear();
       terminalStates.clear();
+      terminalProjects.clear();
       grid.innerHTML = '';
 
-      // Update grid class
       grid.className = `terminal-grid grid-${size}`;
 
-      // Create terminal cells
       for (let i = 0; i < config.total; i++) {
         const cell = document.createElement('div');
         cell.className = 'terminal-cell';
         cell.innerHTML = `
           <div class="terminal-header">
             <span class="terminal-number">#${i + 1}</span>
+            <select class="project-select" data-index="${i}">
+              <option value="">No Project</option>
+            </select>
             <span class="terminal-status status-stopped">
               <span class="status-dot"></span>
-              <span class="status-text">Stopped</span>
             </span>
-            <button class="restart-btn" data-index="${i}">Restart</button>
+            <div class="terminal-actions">
+              <button class="action-btn action-btn-stop stopped" data-index="${i}" title="Start">Start</button>
+              <button class="action-btn action-btn-intercept" data-index="${i}" title="Intercept (Ctrl+C)">⚡</button>
+              <button class="action-btn" data-index="${i}" title="Restart">↻</button>
+            </div>
           </div>
           <div class="terminal-container" id="terminal-${i}"></div>
         `;
         grid.appendChild(cell);
         terminalStates.set(i, 'stopped');
+        terminalProjects.set(i, null);
       }
 
-      // Add restart button listeners
-      grid.querySelectorAll('.restart-btn').forEach(btn => {
+      grid.querySelectorAll('.project-select').forEach(select => {
+        select.addEventListener('change', (e) => {
+          const index = parseInt(e.target.dataset.index);
+          const projectId = e.target.value;
+          terminalProjects.set(index, projectId);
+        });
+      });
+
+      grid.querySelectorAll('.action-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
-          restartTerminal(parseInt(e.target.dataset.index));
+          const index = parseInt(e.target.dataset.index);
+          const action = e.target.classList.contains('action-btn-stop') ? 'stop'
+                      : e.target.classList.contains('action-btn-intercept') ? 'intercept'
+                      : 'restart';
+          handleTerminalAction(index, action);
         });
       });
     }
 
-    // Update terminal status display
     function updateStatus(index, status) {
       const cell = document.querySelector(`.terminal-cell:nth-child(${index + 1})`);
       if (!cell) return;
 
       const statusEl = cell.querySelector('.terminal-status');
-      const statusText = cell.querySelector('.status-text');
+      const stopBtn = cell.querySelector('.action-btn-stop');
 
       statusEl.className = `terminal-status status-${status}`;
-      statusText.textContent = status.charAt(0).toUpperCase() + status.slice(1);
       terminalStates.set(index, status);
+
+      // Update start/stop button
+      if (stopBtn) {
+        if (status === 'running') {
+          stopBtn.textContent = 'Stop';
+          stopBtn.title = 'Stop';
+          stopBtn.classList.remove('stopped');
+          stopBtn.classList.add('running');
+        } else {
+          stopBtn.textContent = 'Start';
+          stopBtn.title = 'Start';
+          stopBtn.classList.remove('running');
+          stopBtn.classList.add('stopped');
+        }
+      }
     }
 
-    // Start terminal
     function startTerminal(index) {
       const container = document.getElementById(`terminal-${index}`);
       if (!container) return;
 
-      // Cleanup if exists
       if (terminals.has(index)) {
         const existing = terminals.get(index);
         if (existing.ws) existing.ws.close();
@@ -402,21 +655,16 @@
 
       updateStatus(index, 'connecting');
 
-      // Create terminal
+      // Create xterm.js instance
       const terminal = new Terminal({
-        allowTransparency: true,
         cursorBlink: true,
-        cursorStyle: 'block',
-        cursorWidth: 1,
         fontSize: 13,
-        fontFamily: 'Cascadia Code, SF Mono, Consolas, monospace',
+        fontFamily: "'Cascadia Code', 'SF Mono', 'Consolas', monospace",
         theme: {
           background: '#010409',
           foreground: '#c9d1d9',
           cursor: '#58a6ff',
-          cursorAccent: '#010409',
-          selectionBackground: 'rgba(88, 166, 255, 0.3)',
-          black: '#484f58',
+          black: '#000000',
           red: '#da3633',
           green: '#3fb950',
           yellow: '#d29922',
@@ -424,7 +672,7 @@
           magenta: '#bc8cff',
           cyan: '#39c5cf',
           white: '#b1bac4',
-          brightBlack: '#6e7681',
+          brightBlack: '#484f58',
           brightRed: '#ffa198',
           brightGreen: '#56d364',
           brightYellow: '#e3b341',
@@ -435,18 +683,15 @@
         }
       });
 
-      // Load addons
       const fitAddon = new FitAddon();
-      const webLinksAddon = new WebLinksAddon();
       terminal.loadAddon(fitAddon);
-      terminal.loadAddon(webLinksAddon);
+      terminal.loadAddon(new WebLinksAddon());
 
-      // Open terminal
       terminal.open(container);
       fitAddon.fit();
 
-      // Create WebSocket
-      const ws = new WebSocket(`ws://${window.location.host}/terminal-grid?index=${index}`);
+      const projectPath = terminalProjects.get(index) || '';
+      const ws = new WebSocket(`ws://${window.location.host}/terminal-grid?index=${index}&projectPath=${encodeURIComponent(projectPath)}`);
 
       ws.onopen = () => {
         updateStatus(index, 'running');
@@ -458,14 +703,13 @@
 
       ws.onerror = () => {
         updateStatus(index, 'error');
-        terminal.write('\r\n\x1b[31m⚠ Connection error\x1b[0m\r\n');
       };
 
       ws.onclose = () => {
         updateStatus(index, 'stopped');
       };
 
-      // Send user input to server
+      // Handle user input
       terminal.onData((data) => {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(data);
@@ -479,11 +723,18 @@
         }
       });
 
-      // Store
+      // Store for cleanup
       terminals.set(index, { terminal, ws, fitAddon });
+
+      // Handle window resize
+      const resizeHandler = () => {
+        try {
+          fitAddon.fit();
+        } catch (e) {}
+      };
+      window.addEventListener('resize', resizeHandler);
     }
 
-    // Stop terminal
     function stopTerminal(index) {
       if (terminals.has(index)) {
         const t = terminals.get(index);
@@ -494,13 +745,11 @@
       updateStatus(index, 'stopped');
     }
 
-    // Restart terminal
     function restartTerminal(index) {
       stopTerminal(index);
       setTimeout(() => startTerminal(index), 200);
     }
 
-    // Start all
     function startAll() {
       const config = GRID_CONFIG[currentGridSize];
       for (let i = 0; i < config.total; i++) {
@@ -510,13 +759,11 @@
       }
     }
 
-    // Stop all
     function stopAll() {
       fetch('/api/stop-all').catch(console.error);
       terminals.forEach((t, i) => stopTerminal(i));
     }
 
-    // Event listeners
     document.getElementById('gridSizeSelect').addEventListener('change', (e) => {
       stopAll();
       setTimeout(() => initGrid(e.target.value), 200);
@@ -525,10 +772,9 @@
     document.getElementById('btnStartAll').addEventListener('click', startAll);
     document.getElementById('btnStopAll').addEventListener('click', stopAll);
 
-    // Initialize
     initGrid('4x4');
-
-    // Auto-start on load
+    fetchProjects();
+    connectSessionsWebSocket();
     setTimeout(startAll, 500);
   </script>
 </body>
